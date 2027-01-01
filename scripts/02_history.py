@@ -154,7 +154,7 @@ def main():
 
     # ── Paare ─────────────────────────────────────────────────────────────
     pairs_df = pd.read_csv(PAIRS_CSV, dtype=str)
-    pairs_df = pairs_df[pairs_df["Enddatum"] == ""].copy()
+    pairs_df = pairs_df[pairs_df["Enddatum"].fillna("") == ""].copy()
     pairs_df["h_code"] = pairs_df["H-Nummer"].str.zfill(5)
     pairs_df["a_code"] = pairs_df["A-Nummer"].str.zfill(6)
     pairs_df["start"]  = pd.to_datetime(pairs_df["Startdatum"],
