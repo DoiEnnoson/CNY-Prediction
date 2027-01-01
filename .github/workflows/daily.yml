@@ -42,6 +42,7 @@ jobs:
             python scripts/01_daily.py --dry-run
           else
             python scripts/01_daily.py
+            python scripts/03_website.py
           fi
 
       - name: Commit data
