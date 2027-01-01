@@ -172,15 +172,11 @@ def fetch_stocks(pairs, chunk_size=100, retries=3):
 
 
 def fetch_fx_for_date(target_date, retries=5, pause=12):
-    """Fetch USDCNY, USDHKD and USDCNH for a specific historical date."""
+    """Fetch USDCNY, USDHKD and USDCNH for a specific recent date (up to ~30 days back)."""
     result = {}
-    p1 = int(datetime.datetime(target_date.year, target_date.month,
-                               target_date.day, 0, 0).timestamp())
-    p2 = int(datetime.datetime(target_date.year, target_date.month,
-                               target_date.day, 23, 59).timestamp())
     for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd"), ("USDCNH=X", "cnh")]:
         url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-               f"?interval=1d&period1={p1}&period2={p2}")
+               f"?interval=1d&range=30d")
         for attempt in range(retries):
             try:
                 r = requests.get(url, timeout=20,
@@ -194,13 +190,12 @@ def fetch_fx_for_date(target_date, retries=5, pause=12):
                 chart  = data["chart"]["result"][0]
                 ts     = chart["timestamp"]
                 closes = chart["indicators"]["quote"][0]["close"]
-                for i in range(len(closes) - 1, -1, -1):
+                for i in range(len(ts) - 1, -1, -1):
                     if closes[i] is not None:
-                        result[key] = {
-                            "value": closes[i],
-                            "date":  datetime.date.fromtimestamp(ts[i]),
-                        }
-                        break
+                        d = datetime.date.fromtimestamp(ts[i])
+                        if d == target_date:
+                            result[key] = {"value": closes[i], "date": d}
+                            break
                 break
             except Exception as e:
                 print(f"  FX {sym} attempt {attempt + 1}: {e}")
