@@ -7,6 +7,10 @@ on:
         description: 'Dry run (fetch and compute, do not write)'
         type: boolean
         default: false
+      test_date:
+        description: 'Override today for integration testing (YYYY-MM-DD, leave empty for live)'
+        type: string
+        default: ''
 
 concurrency:
   group: daily-run
@@ -40,6 +44,9 @@ jobs:
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             python scripts/01_daily.py --dry-run
+          elif [ -n "${{ inputs.test_date }}" ]; then
+            python scripts/01_daily.py --test-date "${{ inputs.test_date }}"
+            python scripts/03_website.py
           else
             python scripts/01_daily.py
             python scripts/03_website.py
@@ -55,16 +62,16 @@ jobs:
           git push
 
       - name: Setup Pages
-        if: ${{ !inputs.dry_run && hashFiles('docs/index.html') != '' }}
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' && hashFiles('docs/index.html') != '' }}
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
-        if: ${{ !inputs.dry_run && hashFiles('docs/index.html') != '' }}
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' && hashFiles('docs/index.html') != '' }}
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs/
 
       - name: Deploy to GitHub Pages
         id: deploy
-        if: ${{ !inputs.dry_run && hashFiles('docs/index.html') != '' }}
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' && hashFiles('docs/index.html') != '' }}
         uses: actions/deploy-pages@v4

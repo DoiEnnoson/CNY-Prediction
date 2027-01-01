@@ -76,8 +76,8 @@ Signal in Punkten, Richtung aus Sicht des Yuan:
 | −1 | −5 bis unter −1 | Weaker |
 | −2 | unter −5 | Much weaker |
 
-Genau auf der Grenze gilt die schwächere Stufe. Die Anzeige ist ein Tacho
-nach `Tacho_Vorlage.html`.
+Genau auf der Grenze gilt die schwächere Stufe. Die Anzeige ist ein Kompass
+(`Kompass_Vorlage.html`).
 
 ---
 
@@ -102,14 +102,21 @@ Keine Aktienkurse im Repo.
 - Wechselkurse für die Vergangenheit:
   - FRED `DEXCHUS` (CNY je USD) und `DEXHKUS` (HKD je USD). Kein Kehrwert
     nötig. FRED erscheint montags für die Vorwoche.
-  - 28. bis 31. Dezember 2026: FRED fehlt noch, hier Yahoo nehmen.
+  - 28. bis 30. Dezember 2026: FRED fehlt noch, Yahoo verwendet (Korrekturen
+    in CNY_CORRECTIONS hinterlegt). 31. Dezember: ebenfalls FRED-Lücke.
   - `cny.csv` aus CPR_SIGNAL nicht verwenden (Datumsfehler bis Ende 2025,
     Wertefehler Winter 2023/24).
+- Fehlende Tage: 24. und 31. Dezember sind HK-Halbtage (Half Day Trading).
+  Yahoo liefert für diese Tage meistens keine Schlusskurse. Deshalb fehlen
+  sie in `abschlaege.csv`. Das ist korrektes Verhalten, kein Datenfehler.
 - Kontrolle: An jedem Mittwoch, an dem der aktuelle Kurs UND der
   Vergleichskurs vom Vorjahr vom Mittwoch selbst stammen, muss das
   Tagessignal mit `signal_wochen.csv` übereinstimmen. Je Firma prüfen,
   nicht nur den Durchschnitt. Ergebnis in `data/mittwoch_kontrolle.csv`
-  speichern. Abweichungen melden, nicht wegrechnen.
+  speichern. Abweichungen melden, nicht wegrechnen. Vorhandene Abweichungen
+  kommen von Firmen, bei denen das Wochensystem einen Ersatztag verwendet
+  hat (kein exakter Mittwoch in `signal_wochen.csv`). Sie sind kein
+  FX-Fehler und kein Rechenfehler.
 
 ---
 
@@ -117,9 +124,8 @@ Keine Aktienkurse im Repo.
 
 Englisch, GitHub Pages, Farben und Schrift wie der Eichler-Test.
 
-Oben: Tacho nach `Tacho_Vorlage.html`. Beispielwerte durch letzte Zeile
-aus `signal.csv` ersetzen, Testparameter `?s=` entfernen. Beschriftungen
-ändert Hado selbst.
+Oben: Kompass (`Kompass_Vorlage.html`). Letzte Zeile aus `signal.csv`
+wird automatisch eingesetzt.
 
 Darunter ein Graph (Standard: ab 1. Januar 2025; Knopf: ab 1. Januar 2020):
 

@@ -171,6 +171,110 @@ def fetch_stocks(pairs, chunk_size=100, retries=3):
     return result
 
 
+def fetch_fx_for_date(target_date, retries=5, pause=12):
+    """Fetch USDCNY, USDHKD and USDCNH for a specific historical date."""
+    result = {}
+    p1 = int(datetime.datetime(target_date.year, target_date.month,
+                               target_date.day, 0, 0).timestamp())
+    p2 = int(datetime.datetime(target_date.year, target_date.month,
+                               target_date.day, 23, 59).timestamp())
+    for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd"), ("USDCNH=X", "cnh")]:
+        url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+               f"?interval=1d&period1={p1}&period2={p2}")
+        for attempt in range(retries):
+            try:
+                r = requests.get(url, timeout=20,
+                                 headers={"User-Agent": "Mozilla/5.0"})
+                if r.status_code == 429:
+                    print(f"  FX {sym}: rate-limited, waiting {pause}s")
+                    time.sleep(pause)
+                    continue
+                r.raise_for_status()
+                data   = r.json()
+                chart  = data["chart"]["result"][0]
+                ts     = chart["timestamp"]
+                closes = chart["indicators"]["quote"][0]["close"]
+                for i in range(len(closes) - 1, -1, -1):
+                    if closes[i] is not None:
+                        result[key] = {
+                            "value": closes[i],
+                            "date":  datetime.date.fromtimestamp(ts[i]),
+                        }
+                        break
+                break
+            except Exception as e:
+                print(f"  FX {sym} attempt {attempt + 1}: {e}")
+                if attempt < retries - 1:
+                    time.sleep(pause * (attempt + 1))
+    return result
+
+
+def fetch_stocks_for_date(pairs, target_date, chunk_size=100, retries=3):
+    """Fetch stock closes for a specific historical date via yfinance date range."""
+    tickers   = [p["h_ticker"] for p in pairs] + [p["a_ticker"] for p in pairs]
+    result    = {}
+    start_str = str(target_date - datetime.timedelta(days=1))
+    end_str   = str(target_date + datetime.timedelta(days=1))
+
+    for start in range(0, len(tickers), chunk_size):
+        batch = tickers[start:start + chunk_size]
+        for attempt in range(retries):
+            try:
+                df = yf.download(batch, start=start_str, end=end_str,
+                                 auto_adjust=False, progress=False)
+                if df.empty:
+                    break
+                multi = isinstance(df.columns, pd.MultiIndex)
+                for tk in batch:
+                    try:
+                        c = df["Close"][tk] if multi else df["Close"]
+                        v = df["Volume"][tk] if multi else df["Volume"]
+                        c_day = c[[ts.date() == target_date
+                                   for ts in c.index]].dropna()
+                        v_day = v[[ts.date() == target_date
+                                   for ts in v.index]].dropna()
+                        if c_day.empty or v_day.empty:
+                            continue
+                        if float(v_day.iloc[0]) <= 0:
+                            continue
+                        result[tk] = {"close": float(c_day.iloc[0]),
+                                      "date":  target_date}
+                    except Exception:
+                        pass
+                break
+            except Exception as e:
+                print(f"  Stocks batch {start // chunk_size + 1} attempt {attempt + 1}: {e}")
+                if attempt < retries - 1:
+                    time.sleep(5 * (attempt + 1))
+
+        if start + chunk_size < len(tickers):
+            time.sleep(2)
+
+    missing = [t for t in tickers if t not in result]
+    if missing:
+        print(f"  Retrying {len(missing)} missing tickers individually...")
+        for tk in missing:
+            for attempt in range(2):
+                try:
+                    df = yf.download([tk], start=start_str, end=end_str,
+                                     auto_adjust=False, progress=False)
+                    if df.empty:
+                        break
+                    multi = isinstance(df.columns, pd.MultiIndex)
+                    c = df["Close"][tk] if multi else df["Close"]
+                    v = df["Volume"][tk] if multi else df["Volume"]
+                    c_day = c[[ts.date() == target_date for ts in c.index]].dropna()
+                    v_day = v[[ts.date() == target_date for ts in v.index]].dropna()
+                    if c_day.empty or v_day.empty or float(v_day.iloc[0]) <= 0:
+                        break
+                    result[tk] = {"close": float(c_day.iloc[0]), "date": target_date}
+                    break
+                except Exception:
+                    if attempt < 1:
+                        time.sleep(3)
+    return result
+
+
 def classify(sig_pp):
     if   sig_pp >  5: return  2, "Much stronger"
     elif sig_pp >  1: return  1, "Stronger"
@@ -218,11 +322,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true",
                     help="Fetch and compute but do not write")
+    ap.add_argument("--test-date",
+                    help="Override today for integration testing (YYYY-MM-DD)")
     args = ap.parse_args()
 
-    today   = datetime.date.today()
+    test_mode = bool(args.test_date)
+    today = (datetime.date.fromisoformat(args.test_date) if test_mode
+             else datetime.date.today())
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M UTC")
-    print(f"=== CNY-Prediction daily | {today} | dry={args.dry_run} ===")
+    print(f"=== CNY-Prediction daily | {today} | "
+          f"dry={args.dry_run} | test={test_mode} ===")
 
     # Already written today? + extract last stored CNY for stale check
     last_stored_cny = None
@@ -243,8 +352,12 @@ def main():
     eichler_set   = {p["h_code"] for p in pairs if p["gruppe"] == "Eichler Original"}
 
     # ── FX (fetch now; holiday check deferred to stock exchange check) ──────
-    print("Fetching FX...")
-    fx = fetch_fx()
+    if test_mode:
+        print(f"[TEST] Fetching historical FX for {today}...")
+        fx = fetch_fx_for_date(today)
+    else:
+        print("Fetching FX...")
+        fx = fetch_fx()
     for key in ("cny", "hkd", "cnh"):
         if key not in fx:
             print(f"ERROR: {key.upper()} fetch failed after all retries.")
@@ -257,8 +370,12 @@ def main():
           f"USDHKD={usdhkd:.4f}  USDCNH={usdcnh:.4f} ({fx['cnh']['date']})")
 
     # ── Stocks ─────────────────────────────────────────────────────────────
-    print(f"Fetching {len(pairs) * 2} tickers...")
-    prices = fetch_stocks(pairs)
+    if test_mode:
+        print(f"[TEST] Fetching historical stocks for {today}...")
+        prices = fetch_stocks_for_date(pairs, today)
+    else:
+        print(f"Fetching {len(pairs) * 2} tickers...")
+        prices = fetch_stocks(pairs)
     print(f"Received prices: {len(prices)}")
 
     hk_dates = [v["date"] for k, v in prices.items() if k.endswith(".HK")]
@@ -289,10 +406,12 @@ def main():
               f"(CNY={usdcny:.4f}, CNH={usdcnh:.4f}). Exit red.")
         sys.exit(1)
 
-    # Stale CNY: unchanged 4-decimal value from last stored row
-    if last_stored_cny is not None and round(usdcny, 4) == round(last_stored_cny, 4):
-        print(f"ERROR: USDCNY={usdcny:.4f} unchanged from last stored value. "
-              f"Stale rate. Exit red.")
+    # Stale CNY: unchanged 4-decimal value AND >0.2% spread from CNH
+    if (last_stored_cny is not None
+            and round(usdcny, 4) == round(last_stored_cny, 4)
+            and abs(usdcny / usdcnh - 1) > 0.002):
+        print(f"ERROR: USDCNY={usdcny:.4f} unchanged from last stored value "
+              f"AND >0.2% from CNH ({usdcnh:.4f}). Stale rate. Exit red.")
         sys.exit(1)
 
     hist = load_abschlaege()

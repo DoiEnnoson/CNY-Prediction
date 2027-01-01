@@ -262,13 +262,37 @@ def main():
 
     print(f"After 30% jump filter: {len(filtered)} rows ({n_skip} skipped)")
 
+    # ── Live-row preservation — read before overwriting ───────────────────
+    live_signal = []
+    live_absch  = []
+    live_dates  = set()
+
+    if not args.dry_run:
+        if SIGNAL_CSV.exists():
+            with open(SIGNAL_CSV, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if r.get("art") == "live":
+                        live_signal.append(r)
+                        live_dates.add(r["date"])
+        if live_dates and ABSCHLAEGE.exists():
+            with open(ABSCHLAEGE, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if r["date"] in live_dates:
+                        live_absch.append(r)
+        print(f"Live rows to preserve: {len(live_signal)} signal, "
+              f"{len(live_absch)} abschlaege")
+
     if not args.dry_run:
         DATA.mkdir(exist_ok=True)
         with open(ABSCHLAEGE, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["date", "h_code", "D"])
             w.writerows(filtered)
-        print(f"Written: {ABSCHLAEGE}")
+        if live_absch:
+            with open(ABSCHLAEGE, "a", newline="", encoding="utf-8") as f:
+                w_a = csv.DictWriter(f, fieldnames=["date", "h_code", "D"])
+                w_a.writerows(live_absch)
+        print(f"Written: {ABSCHLAEGE} ({len(live_absch)} live rows appended)")
 
     # ── Signal berechnen ──────────────────────────────────────────────────
     print(f"Computing signals {SIGNAL_START} to {HIST_END}...")
@@ -357,7 +381,25 @@ def main():
             w = csv.DictWriter(f, fieldnames=SIGNAL_COLS)
             w.writeheader()
             w.writerows(signal_rows)
-        print(f"Written: {SIGNAL_CSV}")
+        if live_signal:
+            with open(SIGNAL_CSV, "a", newline="", encoding="utf-8") as f:
+                w_s = csv.DictWriter(f, fieldnames=SIGNAL_COLS)
+                w_s.writerows(live_signal)
+            restored = {}
+            with open(SIGNAL_CSV, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if r.get("art") == "live":
+                        restored[r["date"]] = r
+            for orig in live_signal:
+                d = orig["date"]
+                if d not in restored:
+                    print(f"ERROR: Live signal row {d} missing after write!")
+                    sys.exit(1)
+                if restored[d] != orig:
+                    print(f"ERROR: Live signal row {d} changed!")
+                    sys.exit(1)
+            print(f"Live row integrity: OK ({len(live_signal)} rows verified)")
+        print(f"Written: {SIGNAL_CSV} ({len(live_signal)} live rows appended)")
 
     # ── Mittwoch-Kontrolle ────────────────────────────────────────────────
     if not sw_path.exists():
