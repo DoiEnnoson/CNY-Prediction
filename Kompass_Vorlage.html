@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CNY compass</title>
+<style>
+body{margin:0;background:#fff;color:#222;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+.compass{max-width:460px;margin:24px auto;padding:0 12px;text-align:center}
+.compass svg{width:100%;height:auto;display:block}
+h2{font-size:clamp(19px,4.6vw,25px);margin:14px 0 4px;text-wrap:balance}
+#sub{margin:0 0 14px;color:#666;font-size:15px}
+.facts{display:flex;justify-content:center;gap:12px 32px;flex-wrap:wrap}
+.facts div{font-size:12px;color:#666;letter-spacing:.06em}.facts b{display:block;font-size:17px;color:#222;font-weight:600;margin-top:2px}
+.note{font-size:12px;color:#777;margin-top:16px}
+</style></head><body>
+<div class="compass"><svg id="g" viewBox="0 0 440 440" role="img"></svg>
+<h2 id="pred"></h2><p id="sub"></p>
+<div class="facts"><div>DATE<b id="d1"></b></div><div>FORECAST FOR<b id="d2"></b></div><div>USD/CNY TODAY<b id="fx"></b></div></div>
+<p class="note">The compass shows a direction, not the size of the move.</p></div>
+<script>
+// Example values. The real page reads them from the last row of data/signal.csv.
+const q=new URLSearchParams(location.search);
+const data={signal:parseFloat(q.get('s')??'-9.5'),signalDate:'23 DEC 2026',targetDate:'22 DEC 2027',usdcny:'6.7040'};
+// Zone limits in points. Each zone covers 36 degrees, the needle moves evenly inside its zone.
+const lim=[-15,-5,-1,1,5,15];
+const label=['MUCH WEAKER','WEAKER','NEUTRAL','STRONGER','MUCH STRONGER'];
+const verdict=['MUCH WEAKER','WEAKER','LITTLE CHANGED','STRONGER','MUCH STRONGER'];
+const col=['#E5605F','#E9A3A0','#F2F2EE','#8FD3BD','#4DB397'];      // on the dark disc
+const textCol=['#911314','#A85052','#666','#3F8A72','#42645F'];     // on the white page
+// A value exactly on a limit belongs to the weaker (inner) zone.
+const zone=s=>s<-5?0:s<-1?1:s<=1?2:s<=5?3:4;
+// 0 = straight up, negative = left.
+const angle=s=>{const v=Math.max(-14.5,Math.min(14.5,s)),i=zone(v);return -90+36*(i+(v-lim[i])/(lim[i+1]-lim[i]))};
+const C=220,P=(a,l)=>{const t=a*Math.PI/180;return[C+l*Math.sin(t),C-l*Math.cos(t)]};
+const arc=(r,a,b)=>`M${P(a,r)}A${r} ${r} 0 0 1 ${P(b,r)}`;
+const z=zone(data.signal),a=angle(data.signal),fmt=v=>(v>0?'+':v<0?'\u2212':'')+Math.abs(v).toFixed(1);
+let h=`<defs><radialGradient id="disc"><stop offset="0" stop-color="#2C4642"/><stop offset="1" stop-color="#152321"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#55807A"/><stop offset="1" stop-color="#2B433F"/></linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="2" dy="4" stdDeviation="4" flood-opacity=".45"/></filter></defs>
+<circle cx="220" cy="220" r="212" fill="url(#rim)"/><circle cx="220" cy="220" r="182" fill="url(#disc)"/>`;
+// Zone arcs and labels
+label.forEach((t,i)=>{const m=-72+36*i,on=i===z;
+ h+=`<path d="${arc(174,m-17,m+17)}" fill="none" stroke="${col[i]}" stroke-width="${on?7:3}" opacity="${on?1:.45}"/>`;
+ // Long labels run on two lines: MUCH on the outer one, the second word below it.
+ t.split(' ').forEach((w,n)=>{h+=`<path id="l${i}${n}" d="${arc(152-15*n,m-30,m+30)}" fill="none"/><text font-size="13" font-weight="700" letter-spacing=".4" fill="${on?col[i]:'#fff'}" opacity="${on?1:.75}"><textPath href="#l${i}${n}" startOffset="50%" text-anchor="middle">${w}</textPath></text>`})});
+// Star in the background
+for(let k=0;k<16;k++){const b=k*22.5,l=k%4===0?118:k%2===0?92:58,w=k%2===0?11:7;
+ h+=`<path d="M${P(b,l)}L${P(b+90,w)}L${P(b-90,w)}Z" fill="#7FB0A6" opacity="${k%2===0?.2:.12}"/>`}
+// Needle
+const T=P(a,122),B=P(a+180,82),L=P(a-90,15),R=P(a+90,15);
+h+=`<g filter="url(#sh)"><path d="M${T}L${L}L${C} ${C}Z" fill="${col[z]}"/><path d="M${T}L${R}L${C} ${C}Z" fill="${col[z]}" style="filter:brightness(.78)"/>
+<path d="M${B}L${L}L${C} ${C}Z" fill="#DDE5E3"/><path d="M${B}L${R}L${C} ${C}Z" fill="#A9B8B5"/></g><circle cx="220" cy="220" r="6" fill="#152321" stroke="#fff" stroke-width="2"/>`;
+// Value
+h+=`<text x="220" y="357" text-anchor="middle" font-size="30" font-weight="700" fill="${col[z]}">${fmt(data.signal)}</text><text x="220" y="376" text-anchor="middle" font-size="12" fill="#fff" opacity=".75">points</text>`;
+const g=document.getElementById('g');g.innerHTML=h;
+g.setAttribute('aria-label',`Prediction: The CNY will be ${verdict[z].toLowerCase()} in one year, ${fmt(data.signal)} points`);
+pred.innerHTML=`PREDICTION: The CNY will be <span style="color:${textCol[z]};letter-spacing:.06em;white-space:nowrap">${verdict[z]}</span>`;
+sub.textContent='in one year';
+d1.textContent=data.signalDate;d2.textContent=data.targetDate;fx.textContent=data.usdcny;
+</script></body></html>
