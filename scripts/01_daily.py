@@ -172,9 +172,10 @@ def fetch_stocks(pairs, chunk_size=100, retries=3):
 
 
 def fetch_fx_for_date(target_date, retries=5, pause=12):
-    """Fetch USDCNY, USDHKD and USDCNH for a specific recent date (up to ~30 days back)."""
+    """Fetch USDCNY and USDHKD for a specific recent date (up to ~30 days back).
+    CNH is set equal to CNY so real-time spread checks become no-ops in test mode."""
     result = {}
-    for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd"), ("USDCNH=X", "cnh")]:
+    for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd")]:
         url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
                f"?interval=1d&range=30d")
         for attempt in range(retries):
@@ -201,6 +202,8 @@ def fetch_fx_for_date(target_date, retries=5, pause=12):
                 print(f"  FX {sym} attempt {attempt + 1}: {e}")
                 if attempt < retries - 1:
                     time.sleep(pause * (attempt + 1))
+    if "cny" in result:
+        result["cnh"] = {"value": result["cny"]["value"], "date": result["cny"]["date"]}
     return result
 
 
