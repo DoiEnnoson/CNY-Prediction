@@ -53,7 +53,9 @@ geholt und daraus ein Signal berechnet. Die Website zeigt:
 - Abschlag: D = (H-Kurs / USDHKD) / (A-Kurs / USDCNY) minus 1
 - Änderung je Firma: D heute minus D vor 364 Tagen. Fehlt dieser Tag, den
   letzten verfügbaren davor nehmen, höchstens 28 Tage zurück.
-- Anlaufregel: 84 Tage wie im Eichler-Test V5.
+- Anlaufregel: 84 Tage ab dem echten gemeinsamen Börsenstart jedes Paares
+  (Spalte Startdatum in pairs_all.csv, gespeichert in config/pair_starts.csv).
+  Historie und Live-Lauf benutzen dieselbe Datei.
 - Signal: einfacher Durchschnitt über alle Firmen, mindestens 10.
 - Zieldatum: Signaltag plus 364 Tage.
 - Erst rechnen, dann einstufen, nicht mit gerundeten Werten.
@@ -103,10 +105,11 @@ Keine Aktienkurse im Repo.
   - 28. bis 31. Dezember 2026: FRED fehlt noch, hier Yahoo nehmen.
   - `cny.csv` aus CPR_SIGNAL nicht verwenden (Datumsfehler bis Ende 2025,
     Wertefehler Winter 2023/24).
-- Kontrolle: An jedem Mittwoch, an dem alle Kurse vom Mittwoch selbst
-  stammen, muss das Tagessignal mit `signal_wochen.csv` übereinstimmen.
-  Ergebnis in `data/mittwoch_kontrolle.csv` speichern. Abweichungen melden,
-  nicht wegrechnen.
+- Kontrolle: An jedem Mittwoch, an dem der aktuelle Kurs UND der
+  Vergleichskurs vom Vorjahr vom Mittwoch selbst stammen, muss das
+  Tagessignal mit `signal_wochen.csv` übereinstimmen. Je Firma prüfen,
+  nicht nur den Durchschnitt. Ergebnis in `data/mittwoch_kontrolle.csv`
+  speichern. Abweichungen melden, nicht wegrechnen.
 
 ---
 
@@ -152,10 +155,8 @@ Nach Schritt 1 berichten und anhalten.
 
 - Yahoo-Throttling: Klappt der Abruf von über 400 Tickern in GitHub Actions
   ohne Abbruch oder Rate-Limit? Unklar bis zum Probelauf.
-- Börsenferien ohne Yahoo-Antwort: Der BAUAUFTRAG behandelt den Fall, dass
-  Yahoo antwortet, aber alle Kurse älter sind. Was passiert, wenn Yahoo gar
-  nicht antwortet (Timeout, 429)? Vermutlich Fehler-Abbruch, aber nicht
-  explizit festgelegt.
+- Keine Antwort oder 429 von Yahoo: mehrere Versuche mit Pause, danach
+  Fehler-Abbruch (Lauf endet rot, schreibt nichts).
 - Erster Live-Tag im Graph: Der Umschaltpunkt von der schmaleren historischen
   zur kräftigeren Live-Linie muss eindeutig in den Daten markiert sein.
   Art = `live` in signal.csv reicht dafür.

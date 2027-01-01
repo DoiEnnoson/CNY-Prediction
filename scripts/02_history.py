@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""
+02_history.py — Historische Abschlaege und Signale berechnen.
+
+Laeuft auf dem Mac. Eichler-Test-Rohdaten werden NUR gelesen.
+Schreibt data/abschlaege.csv, data/signal.csv (art=historisch),
+data/mittwoch_kontrolle.csv.
+
+Aufruf:
+  python3 scripts/02_history.py
+  python3 scripts/02_history.py --eichler /path/to/Eichler-Test
+  python3 scripts/02_history.py --dry-run
+"""
+
+import argparse
+import csv
+import datetime
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+ROOT   = Path(__file__).parent.parent
+CONFIG = ROOT / "config"
+DATA   = ROOT / "data"
+
+PAIRS_CSV     = CONFIG / "pairs_all.csv"
+STARTS_CSV    = CONFIG / "pair_starts.csv"
+ABSCHLAEGE    = DATA / "abschlaege.csv"
+SIGNAL_CSV    = DATA / "signal.csv"
+MITTWOCH_CSV  = DATA / "mittwoch_kontrolle.csv"
+
+STARTUP_DAYS  = 84
+LOOKBACK_DAYS = 364
+FALLBACK_DAYS = 28
+MIN_FIRMS     = 10
+MAX_JUMP      = 1.30
+
+HIST_START    = datetime.date(2017, 12, 1)   # discounts needed from here
+SIGNAL_START  = datetime.date(2019, 1, 1)    # first signal date
+HIST_END      = datetime.date(2026, 12, 31)
+FRED_ENDS     = datetime.date(2026, 12, 24)  # last confirmed FRED date
+
+SIGNAL_COLS = [
+    "date", "fetch_time", "usdcny", "usdhkd", "n_firms",
+    "signal_erw", "stufe", "signal_eichler", "zieldatum", "art", "fx_quelle",
+]
+
+
+def classify(sig_pp):
+    if   sig_pp >  5: return  2, "Much stronger"
+    elif sig_pp >  1: return  1, "Stronger"
+    elif sig_pp >= -1: return  0, "Neutral"
+    elif sig_pp >= -5: return -1, "Weaker"
+    else:             return -2, "Much weaker"
+
+
+def h_fn(h_code):
+    return f"h_{int(h_code):04d}_HK.csv"
+
+
+def a_fn(a_code):
+    return f"a_{a_code}.csv"
+
+
+def fetch_yahoo_fx_range(sym, start, end, retries=5):
+    """Fetch daily FX via Yahoo v8 API for a date range."""
+    p1 = int(datetime.datetime(start.year, start.month, start.day).timestamp())
+    p2 = int(datetime.datetime(end.year, end.month, end.day, 23, 59).timestamp())
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+           f"?interval=1d&period1={p1}&period2={p2}")
+    for attempt in range(retries):
+        try:
+            r = requests.get(url, timeout=20,
+                             headers={"User-Agent": "Mozilla/5.0"})
+            if r.status_code == 429:
+                time.sleep(15)
+                continue
+            r.raise_for_status()
+            data  = r.json()
+            chart = data["chart"]["result"][0]
+            ts    = chart["timestamp"]
+            cls   = chart["indicators"]["quote"][0]["close"]
+            return {
+                datetime.date.fromtimestamp(t): c
+                for t, c in zip(ts, cls) if c is not None
+            }
+        except Exception as e:
+            print(f"  Yahoo FX {sym} attempt {attempt + 1}: {e}")
+            time.sleep(5 * (attempt + 1))
+    return {}
+
+
+def build_fx_series(fred_path, yahoo_sym, hist_end):
+    """
+    Build daily FX series from FRED + Yahoo supplement for missing tail.
+    Returns pd.Series indexed by pd.Timestamp.
+    """
+    raw = pd.read_csv(fred_path, index_col=0, parse_dates=True)
+    raw.index = pd.to_datetime(raw.index).tz_localize(None)
+    rate = raw["rate"].replace(".", pd.NA).dropna().astype(float).sort_index()
+
+    all_days = pd.date_range(rate.index.min(), hist_end, freq="D")
+    series   = rate.reindex(all_days).ffill(limit=5)
+
+    # Yahoo supplement for missing tail
+    yahoo_start = FRED_ENDS + datetime.timedelta(days=1)
+    if yahoo_start <= hist_end:
+        print(f"  Fetching Yahoo supplement {yahoo_sym} {yahoo_start} to {hist_end}...")
+        extra = fetch_yahoo_fx_range(yahoo_sym, yahoo_start, hist_end)
+        for d, v in extra.items():
+            ts = pd.Timestamp(d)
+            if ts not in series.index:
+                series = pd.concat([series, pd.Series({ts: v})])
+            else:
+                series.loc[ts] = v
+        series = series.sort_index()
+
+    return series
+
+
+def get_fx(series, dt):
+    """
+    Get FX rate for date dt, forward-fill up to 5 days.
+    Returns (value, actual_date) or (None, None).
+    """
+    for off in range(6):
+        ts = pd.Timestamp(dt - datetime.timedelta(days=off))
+        if ts in series.index and pd.notna(series.loc[ts]):
+            return float(series.loc[ts]), dt - datetime.timedelta(days=off)
+    return None, None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--eichler",
+                    default=str(Path.home() / "Documents/GitHub/Eichler-Test"))
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    eichler  = Path(args.eichler)
+    raw_all  = eichler / "data" / "raw" / "all"
+    raw_root = eichler / "data" / "raw"
+    sw_path  = eichler / "data" / "processed" / "signal_wochen.csv"
+
+    if not raw_all.exists():
+        print(f"ERROR: {raw_all} not found.")
+        sys.exit(1)
+
+    print(f"=== 02_history.py | Eichler-Test: {eichler} | dry={args.dry_run} ===")
+
+    # ── Paare ─────────────────────────────────────────────────────────────
+    pairs_df = pd.read_csv(PAIRS_CSV, dtype=str)
+    pairs_df = pairs_df[pairs_df["Enddatum"] == ""].copy()
+    pairs_df["h_code"] = pairs_df["H-Nummer"].str.zfill(5)
+    pairs_df["a_code"] = pairs_df["A-Nummer"].str.zfill(6)
+    pairs_df["start"]  = pd.to_datetime(pairs_df["Startdatum"],
+                                        errors="coerce").dt.date
+
+    starts  = dict(zip(pairs_df["h_code"], pairs_df["start"]))
+    gruppen = dict(zip(pairs_df["h_code"], pairs_df["Gruppe"]))
+    print(f"Active pairs: {len(pairs_df)}")
+
+    # ── FX ────────────────────────────────────────────────────────────────
+    print("Building FX series (FRED + Yahoo supplement)...")
+    cny_series = build_fx_series(raw_root / "fred_cny_usd.csv",
+                                 "USDCNY=X", HIST_END)
+    hkd_series = build_fx_series(raw_root / "fred_hkd_usd.csv",
+                                 "USDHKD=X", HIST_END)
+    print(f"CNY series: {cny_series.dropna().index.min().date()} "
+          f"to {cny_series.dropna().index.max().date()}")
+
+    # ── Aktienkurse laden ─────────────────────────────────────────────────
+    print("Loading stock prices from Eichler-Test/data/raw/all/ ...")
+    stock_h = {}
+    stock_a = {}
+
+    for _, row in pairs_df.iterrows():
+        h = row["h_code"]
+        a = row["a_code"]
+        hf = raw_all / h_fn(h)
+        af = raw_all / a_fn(a)
+        if not hf.exists() or not af.exists():
+            continue
+        dh = pd.read_csv(hf, index_col=0, parse_dates=True)
+        da = pd.read_csv(af, index_col=0, parse_dates=True)
+        dh.index = pd.to_datetime(dh.index).tz_localize(None)
+        da.index = pd.to_datetime(da.index).tz_localize(None)
+        stock_h[h] = dh.loc[dh["Volume"] > 0, "Close"]
+        stock_a[a] = da.loc[da["Volume"] > 0, "Close"]
+
+    print(f"Loaded: {len(stock_h)} H tickers, {len(stock_a)} A tickers")
+
+    # ── Abschlaege berechnen ──────────────────────────────────────────────
+    print(f"Computing discounts {HIST_START} to {HIST_END}...")
+    abschlag_rows = []   # (date, h_code, D)
+
+    for _, row in pairs_df.iterrows():
+        h  = row["h_code"]
+        a  = row["a_code"]
+        sd = starts.get(h)
+
+        h_prices = stock_h.get(h)
+        a_prices = stock_a.get(a)
+        if h_prices is None or a_prices is None:
+            continue
+
+        both = h_prices.index.intersection(a_prices.index)
+        both = both[both >= pd.Timestamp(HIST_START)]
+
+        for ts in both:
+            dt = ts.date()
+            if sd and (dt - sd).days < STARTUP_DAYS:
+                continue
+
+            cny_val, _ = get_fx(cny_series, dt)
+            hkd_val, _ = get_fx(hkd_series, dt)
+            if cny_val is None or hkd_val is None:
+                continue
+
+            h_usd = float(h_prices.loc[ts]) / hkd_val
+            a_usd = float(a_prices.loc[ts]) / cny_val
+            if a_usd == 0:
+                continue
+
+            D = h_usd / a_usd - 1
+            abschlag_rows.append((dt, h, round(D, 6)))
+
+    print(f"Raw discount rows: {len(abschlag_rows)}")
+    abschlag_rows.sort(key=lambda x: (x[0], x[1]))
+
+    # 30% jump filter (chronological per pair)
+    last_D   = {}
+    filtered = []
+    n_skip   = 0
+
+    for dt, h, D in abschlag_rows:
+        prev = last_D.get(h)
+        if prev is not None:
+            ratio = (1 + D) / (1 + prev)
+            if ratio > MAX_JUMP or ratio < 1 / MAX_JUMP:
+                n_skip += 1
+                last_D[h] = D
+                continue
+        last_D[h] = D
+        filtered.append((dt, h, D))
+
+    print(f"After 30% jump filter: {len(filtered)} rows ({n_skip} skipped)")
+
+    if not args.dry_run:
+        DATA.mkdir(exist_ok=True)
+        with open(ABSCHLAEGE, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["date", "h_code", "D"])
+            w.writerows(filtered)
+        print(f"Written: {ABSCHLAEGE}")
+
+    # ── Signal berechnen ──────────────────────────────────────────────────
+    print(f"Computing signals {SIGNAL_START} to {HIST_END}...")
+
+    hist = defaultdict(list)
+    for dt, h, D in filtered:
+        hist[h].append((dt, D))
+
+    eichler_set = {h for h, g in gruppen.items() if g == "Eichler Original"}
+
+    signal_dates = sorted({dt for dt, h, D in filtered if dt >= SIGNAL_START})
+
+    def get_prior(h_code, today):
+        recs = hist.get(h_code, [])
+        if not recs:
+            return None
+        target = today - datetime.timedelta(days=LOOKBACK_DAYS)
+        best, best_gap = None, None
+        for d, v in recs:
+            gap = abs((d - target).days)
+            if gap <= FALLBACK_DAYS and (best_gap is None or gap < best_gap):
+                best, best_gap = v, gap
+        return best
+
+    signal_rows = []
+
+    for dt in signal_dates:
+        today_map = {h: D for d, h, D in filtered if d == dt}
+        if not today_map:
+            continue
+
+        cny_val, cny_src = get_fx(cny_series, dt)
+        hkd_val, _       = get_fx(hkd_series, dt)
+        if cny_val is None or hkd_val is None:
+            continue
+
+        fx_src = "Yahoo" if (cny_src and cny_src > FRED_ENDS) else "FRED"
+
+        changes_erw = []
+        changes_eo  = []
+
+        for h, D in today_map.items():
+            prior = get_prior(h, dt)
+            if prior is None:
+                continue
+            delta = (D - prior) * 100   # PP
+            changes_erw.append(delta)
+            if h in eichler_set:
+                changes_eo.append(delta)
+
+        if len(changes_erw) < MIN_FIRMS:
+            continue
+
+        sig_erw = sum(changes_erw) / len(changes_erw)
+        stufe, _ = classify(sig_erw)
+        sig_eo  = sum(changes_eo) / len(changes_eo) if changes_eo else None
+
+        signal_rows.append({
+            "date":           str(dt),
+            "fetch_time":     "00:00 UTC",
+            "usdcny":         round(cny_val, 4),
+            "usdhkd":         round(hkd_val, 4),
+            "n_firms":        len(changes_erw),
+            "signal_erw":     round(sig_erw, 3),
+            "stufe":          stufe,
+            "signal_eichler": round(sig_eo, 3) if sig_eo is not None else "",
+            "zieldatum":      str(dt + datetime.timedelta(days=LOOKBACK_DAYS)),
+            "art":            "historisch",
+            "fx_quelle":      fx_src,
+        })
+
+    print(f"Signal rows: {len(signal_rows)}")
+
+    if not args.dry_run:
+        with open(SIGNAL_CSV, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=SIGNAL_COLS)
+            w.writeheader()
+            w.writerows(signal_rows)
+        print(f"Written: {SIGNAL_CSV}")
+
+    # ── Mittwoch-Kontrolle ────────────────────────────────────────────────
+    if not sw_path.exists():
+        print(f"signal_wochen.csv not found at {sw_path} — skipping Wednesday check.")
+        return
+
+    print("Wednesday check (Erweitert, both dates must be Wednesdays)...")
+    sw = pd.read_csv(sw_path, dtype=str)
+    sw = sw[sw["gruppe"] == "Erweitert"].copy()
+    sw["date"] = pd.to_datetime(sw["mittwoch"]).dt.date
+    sw_map = {r["date"]: float(r["signal"]) for _, r in sw.iterrows()}
+
+    sig_map = {
+        datetime.date.fromisoformat(r["date"]): float(r["signal_erw"])
+        for r in signal_rows if r["signal_erw"] != ""
+    }
+
+    kontrolle = []
+
+    for dt, sig_tag in sig_map.items():
+        if dt.weekday() != 2:   # 2 = Wednesday
+            continue
+        sw_raw = sw_map.get(dt)
+        if sw_raw is None:
+            continue
+
+        target = dt - datetime.timedelta(days=LOOKBACK_DAYS)
+        today_map = {h: D for d, h, D in filtered if d == dt}
+
+        # Per-firm: only include if prior date is also a Wednesday
+        changes_valid = []
+        n_prior_not_wed = 0
+
+        for h, D_now in today_map.items():
+            recs = hist.get(h, [])
+            best_prior, best_gap = None, None
+            best_prior_dt = None
+            for d2, v2 in recs:
+                gap = abs((d2 - target).days)
+                if gap <= FALLBACK_DAYS and d2.weekday() == 2:
+                    if best_gap is None or gap < best_gap:
+                        best_prior, best_gap = v2, gap
+                        best_prior_dt = d2
+            if best_prior is None:
+                n_prior_not_wed += 1
+                continue
+            changes_valid.append((D_now - best_prior) * 100)
+
+        if len(changes_valid) < MIN_FIRMS:
+            continue
+
+        sig_tag_valid = sum(changes_valid) / len(changes_valid)
+        sw_pp  = sw_raw * 100   # signal_wochen stores in raw D units
+        diff   = sig_tag_valid - sw_pp
+        status = "OK" if abs(diff) < 1.0 else "ABWEICHUNG"
+
+        kontrolle.append({
+            "date":            str(dt),
+            "n_firmen":        len(changes_valid),
+            "n_prior_not_wed": n_prior_not_wed,
+            "signal_tag":      round(sig_tag_valid, 3),
+            "signal_woche_pp": round(sw_pp, 3),
+            "differenz":       round(diff, 3),
+            "status":          status,
+        })
+
+    n_abw = sum(1 for r in kontrolle if r["status"] == "ABWEICHUNG")
+    print(f"Wednesday check: {len(kontrolle)} rows  |  Abweichungen: {n_abw}")
+    if n_abw:
+        print("  First 3 deviations:")
+        shown = 0
+        for r in kontrolle:
+            if r["status"] == "ABWEICHUNG":
+                print(f"    {r['date']}: tag={r['signal_tag']:+.3f}  "
+                      f"woche={r['signal_woche_pp']:+.3f}  diff={r['differenz']:+.3f}")
+                shown += 1
+                if shown >= 3:
+                    break
+
+    if not args.dry_run:
+        with open(MITTWOCH_CSV, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=[
+                "date", "n_firmen", "n_prior_not_wed",
+                "signal_tag", "signal_woche_pp", "differenz", "status",
+            ])
+            w.writeheader()
+            w.writerows(kontrolle)
+        print(f"Written: {MITTWOCH_CSV}")
+
+    print("=== Done ===")
+
+
+if __name__ == "__main__":
+    main()
