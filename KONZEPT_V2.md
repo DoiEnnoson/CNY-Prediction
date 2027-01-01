@@ -1,6 +1,6 @@
 # CNY-Prediction: Konzept V2
 
-Stand: 1. Januar 2027
+Stand: 1. Januar 2027. Aktualisiert nach BAUAUFTRAG_CNY-Prediction.md.
 
 Dieser Auftrag ersetzt KONZEPT_V1.md inhaltlich. V1 bleibt unverändert liegen.
 Was wegfällt: Wochenrhythmus, Spur 2, Errata-Verfahren, Steckbriefe.
@@ -12,7 +12,7 @@ Was wegfällt: Wochenrhythmus, Spur 2, Errata-Verfahren, Steckbriefe.
 Jeden Handelstag nach Börsenschluss werden die Kurse aller Dual-Listed-Paare
 geholt und daraus ein Signal berechnet. Die Website zeigt:
 
-1. Ein Signal in sieben Stufen: Wohin geht der Yuan in einem Jahr?
+1. Einen Tacho in fünf Zonen: Wohin geht der Yuan in einem Jahr?
 2. Einen Graph: die Prognose für den Tag in einem Jahr (rot) und die
    tatsächliche Yuan-Entwicklung (schwarz), ab 1. Januar 2025. Ein Knopf
    schaltet auf die Ansicht ab 1. Januar 2020.
@@ -30,17 +30,19 @@ geholt und daraus ein Signal berechnet. Die Website zeigt:
 
 ## Täglicher Ablauf
 
-- Start um 12:00 UTC. Beide Börsen sind dann geschlossen.
+- Start um 20:03 Uhr, Zeitzone Asia/Shanghai (12:03 UTC). Beide Börsen sind
+  dann geschlossen. Ein zweiter Lauf um 22:03 fängt Fehlschläge ab.
 - Geholt werden: A- und H-Schlusskurse aller Paare, dazu USDCNY und USDHKD
   zum Abrufzeitpunkt.
-- Ein Paar zählt nur, wenn beide Seiten an diesem Tag gehandelt wurden
-  (Volumen über null). Nichts auffüllen.
-- Hatte eine der Börsen zu: keine Zeile, kein Signal.
-- Zwei Schutzregeln:
-  - Springt der Abschlag eines Paares um mehr als 30 Prozent, wird es an
-    diesem Tag übersprungen (Verdacht auf Split).
-  - Kommen weniger als 80 Prozent der am Vortag gültigen Paare an: nichts
-    speichern, Lauf als Fehler melden.
+- Ein Tag zählt nur, wenn alle vier Datenpunkte (Hongkong, Festland, CNY, HKD)
+  vom selben Handelstag stammen. Fehlt eines, gibt es keine Zeile.
+- Drei Schutzregeln:
+  - Feiertag: Yahoo antwortet, aber alle Aktien einer Börse enden an einem
+    früheren Tag. Lauf endet grün, schreibt nichts.
+  - Split-Verdacht: (1+D) heute geteilt durch (1+D) des letzten gespeicherten
+    Werts liegt über 1,3 oder unter 1/1,3. Paar auslassen, melden.
+  - Weniger als 80 Prozent der am letzten Handelstag gültigen Paare da:
+    Fehler, schreibt nichts.
 - Anhängen ist die einzige Schreiboperation. Ein zweiter Lauf am selben Tag
   schreibt nichts.
 
@@ -54,26 +56,26 @@ geholt und daraus ein Signal berechnet. Die Website zeigt:
 - Anlaufregel: 84 Tage wie im Eichler-Test V5.
 - Signal: einfacher Durchschnitt über alle Firmen, mindestens 10.
 - Zieldatum: Signaltag plus 364 Tage.
+- Erst rechnen, dann einstufen, nicht mit gerundeten Werten.
 - Gespeichertes Signal ist die Gruppe Erweitert. Eichlers 17 werden
   mitgespeichert.
 
 ---
 
-## Die sieben Stufen
+## Die fünf Stufen
 
-Signal in Prozentpunkten, Richtung aus Sicht des Yuan:
+Signal in Punkten, Richtung aus Sicht des Yuan:
 
 | Stufe | Bereich | Website-Text |
 |---|---|---|
-| +3 | über +5 PP | Strong rise |
-| +2 | +2 bis +5 PP | Rise |
-| +1 | +0,5 bis +2 PP | Slight rise |
-| 0 | −0,5 bis +0,5 PP | No change |
-| −1 | −2 bis −0,5 PP | Slight fall |
-| −2 | −5 bis −2 PP | Fall |
-| −3 | unter −5 PP | Strong fall |
+| +2 | über +5 | Much stronger |
+| +1 | über +1 bis +5 | Stronger |
+| 0 | −1 bis +1 | Neutral |
+| −1 | −5 bis unter −1 | Weaker |
+| −2 | unter −5 | Much weaker |
 
-Genau auf der Grenze gilt die schwächere Stufe.
+Genau auf der Grenze gilt die schwächere Stufe. Die Anzeige ist ein Tacho
+nach `Tacho_Vorlage.html`.
 
 ---
 
@@ -83,8 +85,8 @@ Zwei Dateien, beide append-only:
 
 - `data/abschlaege.csv`: Datum, H-Code, Abschlag D.
 - `data/signal.csv`: Datum, Abrufzeit, USDCNY, USDHKD, Anzahl Firmen,
-  Signal Erweitert (PP), Stufe, Signal Eichlers 17 (PP), Zieldatum,
-  Art (historisch / live).
+  Signal Erweitert (Punkte), Stufe, Signal Eichlers 17 (Punkte), Zieldatum,
+  Art (historisch / live), fx_quelle (FRED / Yahoo).
 
 Keine Aktienkurse im Repo.
 
@@ -95,11 +97,16 @@ Keine Aktienkurse im Repo.
 - Signale ab 1. Januar 2019, berechnet aus den Eichler-Test-Rohdaten auf
   dem Mac (`data/raw/`, nur lesen). Art: `historisch`.
 - Für den Vorjahresvergleich werden Abschläge ab Dezember 2017 gebraucht.
-- Wechselkurse für die Vergangenheit aus FRED. `cny.csv` aus CPR_SIGNAL
-  nicht verwenden (Datumsfehler bis Ende 2025, Wertefehler Winter 2023/24).
+- Wechselkurse für die Vergangenheit:
+  - FRED `DEXCHUS` (CNY je USD) und `DEXHKUS` (HKD je USD). Kein Kehrwert
+    nötig. FRED erscheint montags für die Vorwoche.
+  - 28. bis 31. Dezember 2026: FRED fehlt noch, hier Yahoo nehmen.
+  - `cny.csv` aus CPR_SIGNAL nicht verwenden (Datumsfehler bis Ende 2025,
+    Wertefehler Winter 2023/24).
 - Kontrolle: An jedem Mittwoch, an dem alle Kurse vom Mittwoch selbst
   stammen, muss das Tagessignal mit `signal_wochen.csv` übereinstimmen.
-  Abweichungen melden, nicht wegrechnen.
+  Ergebnis in `data/mittwoch_kontrolle.csv` speichern. Abweichungen melden,
+  nicht wegrechnen.
 
 ---
 
@@ -107,8 +114,9 @@ Keine Aktienkurse im Repo.
 
 Englisch, GitHub Pages, Farben und Schrift wie der Eichler-Test.
 
-Oben: Sieben-Felder-Skala, das aktuelle ist hervorgehoben. Darunter
-Signaldatum, Zieldatum, USDCNY heute.
+Oben: Tacho nach `Tacho_Vorlage.html`. Beispielwerte durch letzte Zeile
+aus `signal.csv` ersetzen, Testparameter `?s=` entfernen. Beschriftungen
+ändert Hado selbst.
 
 Darunter ein Graph (Standard: ab 1. Januar 2025; Knopf: ab 1. Januar 2020):
 
@@ -125,37 +133,18 @@ Ein Textfeld für Hados Kommentar.
 
 ## Plan
 
-1. Probelauf: Lässt GitHub Actions alle Paare bei Yahoo abrufen? Falls nein:
-   Lauf auf dem Mac, Ergebnis hochladen.
-2. Täglichen Lauf bauen und ab Montag, 4. Januar 2027, starten. Jeder
-   verpasste Tag ist verloren.
-3. Historische Daten und Mittwoch-Kontrolle.
-4. Website.
+Die vollständige Reihenfolge steht in `BAUAUFTRAG_CNY-Prediction.md`,
+Abschnitt D. Kurzfassung:
 
-Nach Schritt 2 berichten und anhalten.
+1. Probelauf in GitHub Actions (dry_run, alle Paare, zweimal).
+2. Rohdaten-Backup in privatem Repo `Eichler-Rohdaten`.
+3. Historische Daten 2019 bis 2026, Mittwoch-Kontrolle.
+4. Täglicher Lauf und Workflow.
+5. Website.
+6. Gesamttest als dry_run.
+7. Anleitung für cron-job.org.
 
----
-
-## Abweichungen und Überlegungen
-
-**FX-Quelle für den täglichen Lauf.** FRED liefert Kurse mit ein bis zwei
-Tagen Verzögerung. Für die historischen Daten ist FRED richtig. Für den
-täglichen Live-Lauf um 12:00 UTC wird FRED noch keinen Kurs für heute haben.
-Vorschlag: USDCNY=X und USDHKD=X über die Yahoo-API, dieselbe Methode wie
-in CPR_SIGNAL. Der Arbeitsauftrag sagt "zum Abrufzeitpunkt", was dazu passt.
-
-**80-Prozent-Regel am ersten Lauftag.** Es gibt keinen Vortag als Referenz.
-Vorschlag: Beim ersten Eintrag in abschlaege.csv die Regel aussetzen und alle
-Paare mit Volumen akzeptieren.
-
-**Anlaufregel.** Der Auftrag verweist auf "84 Tage wie in V5". Das bezieht
-sich auf das Eichler-Test-Konzept V5. Ich habe die Zahl nicht unabhängig
-geprüft, nehme sie als gegeben.
-
-**Mittwoch-Kontrolle.** Wenn die Kontrolle nur auf der Konsole ausgegeben
-wird, geht sie verloren. Sinnvoller wäre eine eigene Log-Datei
-(z.B. `data/mittwoch_kontrolle.csv`) mit Datum, Tagessignal, Wochensignal
-und Differenz.
+Nach Schritt 1 berichten und anhalten.
 
 ---
 
@@ -163,12 +152,10 @@ und Differenz.
 
 - Yahoo-Throttling: Klappt der Abruf von über 400 Tickern in GitHub Actions
   ohne Abbruch oder Rate-Limit? Unklar bis zum Probelauf.
-- FRED HKD-Serie: DEXHKUS aus FRED ist zu verifizieren. Falls es HKD pro USD
-  liefert (wahrscheinlich, wie DEXCHUS CNY pro USD liefert), ist es direkt
-  verwendbar. Falls es USD pro HKD liefert, muss der Kehrwert gebildet werden.
-- Börsenferien: Wenn nur eine Börse schließt, erzeugt das keine Zeile, kein
-  Signal. Wie unterscheidet das System einen gültigen Ausfalltag von einem
-  Fehler? Ein Kalender der Börsenferien wäre hilfreich, liegt aber nicht vor.
+- Börsenferien ohne Yahoo-Antwort: Der BAUAUFTRAG behandelt den Fall, dass
+  Yahoo antwortet, aber alle Kurse älter sind. Was passiert, wenn Yahoo gar
+  nicht antwortet (Timeout, 429)? Vermutlich Fehler-Abbruch, aber nicht
+  explizit festgelegt.
 - Erster Live-Tag im Graph: Der Umschaltpunkt von der schmaleren historischen
-  zur kräftigeren Live-Linie muss eindeutig in den Daten markiert sein
-  (Art = "live" in signal.csv reicht dafür).
+  zur kräftigeren Live-Linie muss eindeutig in den Daten markiert sein.
+  Art = `live` in signal.csv reicht dafür.
