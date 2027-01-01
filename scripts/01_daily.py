@@ -11,6 +11,7 @@ import argparse
 import csv
 import datetime
 import sys
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -18,6 +19,8 @@ from pathlib import Path
 import requests
 import yfinance as yf
 import pandas as pd
+
+yf.set_tz_cache_location(tempfile.mkdtemp())
 
 ROOT   = Path(__file__).parent.parent
 CONFIG = ROOT / "config"
@@ -191,7 +194,7 @@ def main():
     args = ap.parse_args()
 
     today   = datetime.date.today()
-    now_utc = datetime.datetime.utcnow().strftime("%H:%M UTC")
+    now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M UTC")
     print(f"=== CNY-Prediction daily | {today} | dry={args.dry_run} ===")
 
     # Already written today?
