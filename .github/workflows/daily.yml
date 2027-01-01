@@ -24,9 +24,6 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +68,15 @@ jobs:
         with:
           path: docs/
 
+  deploy-pages:
+    needs: run
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deploy
-        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' && hashFiles('docs/index.html') != '' }}
         uses: actions/deploy-pages@v4
