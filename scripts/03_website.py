@@ -148,7 +148,7 @@ function makeTraces(startYear){
   const red_h=g.red.filter(d=>d.x>=startISO&&!d.live);
   const red_l=g.red.filter(d=>d.x>=startISO&&d.live);
   const blk=g.black.filter(d=>d.x>=startISO);
-  const mkHover=(d)=>d.x+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY (signal date): '+d.cx;
+  const mkHover=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
   const traces=[
     {x:blk.map(d=>d.x),y:blk.map(d=>d.y),
       name:'Actual USD/CNY change YoY',mode:'lines',
@@ -178,17 +178,23 @@ function setStart(y){
 }
 
 function makeLayout(startYear){
+  const iso=startYear+'-01-01';
+  const ys=g.red.filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
+  const ya=g.black.filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
+  const Ms=Math.max(5,...ys)*1.1;
+  const Ma=Math.max(5,...ya)*1.1;
   return {
     margin:{l:48,r:48,t:20,b:36},
     paper_bgcolor:'#fff',plot_bgcolor:'#fff',
     showlegend:true,
     legend:{orientation:'h',y:-0.12,x:0.5,xanchor:'center',font:{size:11}},
-    xaxis:{type:'date',range:[startYear+'-01-01',
+    xaxis:{type:'date',range:[iso,
       new Date(new Date().setFullYear(new Date().getFullYear()+1)).toISOString().slice(0,10)],
       tickfont:{size:11},gridcolor:'#eee'},
-    yaxis:{title:'Signal (PP)',tickfont:{size:11},gridcolor:'#eee',
+    yaxis:{range:[-Ms,Ms],title:'Signal (PP)',tickfont:{size:11},gridcolor:'#eee',
       zeroline:true,zerolinecolor:'#bbb',zerolinewidth:1},
-    yaxis2:{title:'Actual change (%)',overlaying:'y',side:'right',
+    yaxis2:{range:[-Ma,Ma],title:'Actual change (%) ↑ stronger CNY',
+      overlaying:'y',side:'right',
       tickfont:{size:11},zeroline:true,zerolinecolor:'#bbb',zerolinewidth:1},
     shapes:[{
       type:'line',x0:today,x1:today,y0:0,y1:1,yref:'paper',
@@ -279,8 +285,8 @@ def latest_signal(rows):
             return {
                 "signal":  float(r["signal_erw"]),
                 "stufe":   int(r["stufe"]),
-                "sd":      dt.strftime("%-d %b %Y"),
-                "zd":      zt.strftime("%-d %b %Y"),
+                "sd":      dt.strftime("%-d %b %Y").upper(),
+                "zd":      zt.strftime("%-d %b %Y").upper(),
                 "usdcny":  r["usdcny"],
             }
     return None

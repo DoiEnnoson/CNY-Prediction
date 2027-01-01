@@ -70,9 +70,9 @@ def load_starts():
 
 
 def fetch_fx(retries=5, pause=12):
-    """Fetch USDCNY and USDHKD via direct Yahoo v8 API with retry on 429."""
+    """Fetch USDCNY, USDHKD and USDCNH via Yahoo v8 API with retry."""
     result = {}
-    for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd")]:
+    for sym, key in [("USDCNY=X", "cny"), ("USDHKD=X", "hkd"), ("USDCNH=X", "cnh")]:
         url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
                f"?interval=1d&range=2d")
         for attempt in range(retries):
@@ -105,7 +105,8 @@ def fetch_fx(retries=5, pause=12):
 
 def fetch_stocks(pairs, chunk_size=100, retries=3):
     """
-    Batch-fetch latest close+volume for all A/H tickers via yfinance.
+    Batch-fetch latest close+volume for all A/H tickers.
+    Retries missing tickers individually after the main sweep.
     Returns dict: ticker -> {close, date}.
     """
     tickers = [p["h_ticker"] for p in pairs] + [p["a_ticker"] for p in pairs]
@@ -143,6 +144,30 @@ def fetch_stocks(pairs, chunk_size=100, retries=3):
         if start + chunk_size < len(tickers):
             time.sleep(2)
 
+    # Retry missing tickers individually
+    missing = [t for t in tickers if t not in result]
+    if missing:
+        print(f"  Retrying {len(missing)} missing tickers individually...")
+        for tk in missing:
+            for attempt in range(2):
+                try:
+                    df = yf.download([tk], period="5d",
+                                     auto_adjust=False, progress=False)
+                    if df.empty:
+                        break
+                    multi = isinstance(df.columns, pd.MultiIndex)
+                    c = df["Close"][tk].dropna() if multi else df["Close"].dropna()
+                    v = df["Volume"][tk].dropna() if multi else df["Volume"].dropna()
+                    valid = v[v > 0]
+                    if valid.empty:
+                        break
+                    last = valid.index[-1]
+                    result[tk] = {"close": float(c.loc[last]), "date": last.date()}
+                    break
+                except Exception:
+                    if attempt < 1:
+                        time.sleep(3)
+
     return result
 
 
@@ -166,14 +191,16 @@ def load_abschlaege():
 
 
 def get_prior(hist, h_code, today):
-    """D from 364 days ago (±28 days fallback)."""
+    """D from 364 days ago — only PRIOR dates (never later), fallback up to 28 days back."""
     recs = hist.get(h_code, [])
     if not recs:
         return None
     target = today - datetime.timedelta(days=LOOKBACK_DAYS)
     best, best_gap = None, None
     for d, v in recs:
-        gap = abs((d - target).days)
+        if d > target:
+            continue                       # never use a later date
+        gap = (target - d).days
         if gap <= FALLBACK_DAYS and (best_gap is None or gap < best_gap):
             best, best_gap = v, gap
     return best
@@ -197,33 +224,37 @@ def main():
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M UTC")
     print(f"=== CNY-Prediction daily | {today} | dry={args.dry_run} ===")
 
-    # Already written today?
-    if not args.dry_run and SIGNAL_CSV.exists():
+    # Already written today? + extract last stored CNY for stale check
+    last_stored_cny = None
+    if SIGNAL_CSV.exists():
         df_s = pd.read_csv(SIGNAL_CSV, dtype=str)
-        if str(today) in df_s["date"].values:
+        if not args.dry_run and str(today) in df_s["date"].values:
             print("Already written today. Exit 0.")
             return
+        vals = df_s["usdcny"].replace("", pd.NA).dropna()
+        if not vals.empty:
+            last_stored_cny = float(vals.iloc[-1])
 
     pairs  = load_pairs()
     starts = load_starts()
     print(f"Pairs: {len(pairs)}")
 
-    # ── FX ─────────────────────────────────────────────────────────────────
+    erweitert_set = {p["h_code"] for p in pairs if p["gruppe"] == "Erweitert"}
+    eichler_set   = {p["h_code"] for p in pairs if p["gruppe"] == "Eichler Original"}
+
+    # ── FX (fetch now; holiday check deferred to stock exchange check) ──────
     print("Fetching FX...")
     fx = fetch_fx()
-    for key in ("cny", "hkd"):
+    for key in ("cny", "hkd", "cnh"):
         if key not in fx:
             print(f"ERROR: {key.upper()} fetch failed after all retries.")
             sys.exit(1)
 
     usdcny = fx["cny"]["value"]
     usdhkd = fx["hkd"]["value"]
+    usdcnh = fx["cnh"]["value"]
     print(f"USDCNY={usdcny:.4f} ({fx['cny']['date']})  "
-          f"USDHKD={usdhkd:.4f} ({fx['hkd']['date']})")
-
-    if fx["cny"]["date"] != today or fx["hkd"]["date"] != today:
-        print("FX not from today — holiday or stale. Exit green.")
-        return
+          f"USDHKD={usdhkd:.4f}  USDCNH={usdcnh:.4f} ({fx['cnh']['date']})")
 
     # ── Stocks ─────────────────────────────────────────────────────────────
     print(f"Fetching {len(pairs) * 2} tickers...")
@@ -231,8 +262,8 @@ def main():
     print(f"Received prices: {len(prices)}")
 
     hk_dates = [v["date"] for k, v in prices.items() if k.endswith(".HK")]
-    cn_dates = [v["date"] for k, v in prices.items()
-                if k.endswith(".SS") or k.endswith(".SZ")]
+    cn_dates  = [v["date"] for k, v in prices.items()
+                 if k.endswith(".SS") or k.endswith(".SZ")]
 
     if not hk_dates or not cn_dates:
         print("ERROR: No prices for one or both exchanges.")
@@ -241,9 +272,28 @@ def main():
     hk_day = Counter(hk_dates).most_common(1)[0][0]
     cn_day = Counter(cn_dates).most_common(1)[0][0]
 
+    # Holiday = stocks decide (not FX)
     if hk_day != today or cn_day != today:
         print(f"Exchange last dates: HK={hk_day}, CN={cn_day}. Holiday. Exit green.")
         return
+
+    # FX staleness — only flagged AFTER confirming stocks traded
+    if fx["cny"]["date"] != today or fx["hkd"]["date"] != today:
+        print(f"ERROR: Stocks traded but FX is stale "
+              f"(CNY: {fx['cny']['date']}, HKD: {fx['hkd']['date']}). Exit red.")
+        sys.exit(1)
+
+    # CNH deviation: >0.5% spread signals onshore rate suspect
+    if abs(usdcny / usdcnh - 1) > 0.005:
+        print(f"ERROR: CNY/CNH spread > 0.5% "
+              f"(CNY={usdcny:.4f}, CNH={usdcnh:.4f}). Exit red.")
+        sys.exit(1)
+
+    # Stale CNY: unchanged 4-decimal value from last stored row
+    if last_stored_cny is not None and round(usdcny, 4) == round(last_stored_cny, 4):
+        print(f"ERROR: USDCNY={usdcny:.4f} unchanged from last stored value. "
+              f"Stale rate. Exit red.")
+        sys.exit(1)
 
     hist = load_abschlaege()
 
@@ -257,8 +307,8 @@ def main():
                              if any(d == last_d for d, _ in recs))
 
     # ── Discounts ──────────────────────────────────────────────────────────
-    new_items  = []
-    skip_jump  = []
+    new_items = []
+    skip_jump = []
 
     for p in pairs:
         h_code = p["h_code"]
@@ -297,7 +347,6 @@ def main():
         sys.exit(1)
 
     # ── Signal ─────────────────────────────────────────────────────────────
-    eichler_set = {p["h_code"] for p in pairs if p["gruppe"] == "Eichler Original"}
     changes_erw = []
     changes_eo  = []
 
@@ -305,18 +354,19 @@ def main():
         prior = get_prior(hist, item["h_code"], today)
         if prior is None:
             continue
-        delta = (item["D"] - prior) * 100   # convert to PP
-        changes_erw.append(delta)
+        delta = (item["D"] - prior) * 100
+        if item["h_code"] in erweitert_set:
+            changes_erw.append(delta)
         if item["h_code"] in eichler_set:
             changes_eo.append(delta)
 
     if len(changes_erw) >= MIN_FIRMS:
         sig_erw = sum(changes_erw) / len(changes_erw)
         stufe, label = classify(sig_erw)
-        print(f"Signal Erw.: {sig_erw:+.3f} PP -> Stufe {stufe} ({label})  n={len(changes_erw)}")
+        print(f"Signal Erweitert: {sig_erw:+.3f} PP -> Stufe {stufe} ({label})  n={len(changes_erw)}")
     else:
         sig_erw, stufe = None, None
-        print(f"Signal: not enough firms ({len(changes_erw)} < {MIN_FIRMS})")
+        print(f"Signal: not enough Erweitert firms ({len(changes_erw)} < {MIN_FIRMS})")
 
     sig_eo = sum(changes_eo) / len(changes_eo) if changes_eo else None
     if sig_eo is not None:
