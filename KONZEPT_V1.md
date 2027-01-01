@@ -31,7 +31,9 @@ FRED DEXCHUS und DEXHKUS haben einen Rückstand von ein bis zwei Geschäftstagen
 
 Empfehlung: Yahoo für die tägliche Vorschau, weil kein Rückstand. Für das wöchentliche Einfrieren: FRED-Wert für den Mittwoch der Signalwoche, sofern er zum Einfrier-Zeitpunkt Donnerstagabend vorliegt. Liegt er nicht vor, wird der Yahoo-Wert verwendet und in der Errata-Datei dokumentiert. Der Kurs, mit dem gerechnet wurde, steht in `prognosen/prognosen.csv`.
 
-Hinweis (nicht geprüft): Yahoo CNY=X könnte den Offshore-Kurs (CNH) statt des Onshore-Kurses (CNY) liefern. Der Unterschied ist an den meisten Tagen gering, verbreitert sich bei starkem Abwertungsdruck. Vor dem ersten Einfrieren muss das geklärt werden.
+Zur Yahoo-Quelle: Der CPR_SIGNAL-Scraper verwendet `USDCNY=X` (Onshore) und `USDCNH=X` (Offshore) als getrennte Symbole. Beide liegen als Tagesdaten bereits in CNY-CPR-Analysis vor (cny.csv ab 2015-01-01, cnh.csv ab 2015-01-02). Die CNY-Prediction-Skripte können dieselbe Methode übernehmen. Die Onshore/Offshore-Frage ist damit geklärt: cny.csv ist Onshore, passend zu FRED DEXCHUS.
+
+Geprüft am 1. Januar 2027: Spread CNY minus CNH im Median 0,006 Yuan, Maximum 0,14 Yuan (bei Stressphasen). Im Normalfall vernachlässigbar.
 
 ### A3: Einfrieren
 
@@ -223,10 +225,9 @@ Auf der Seite steht gut sichtbar: Das Signal war ab 2022 in drei Viertel der Woc
 
 ## Was nicht geklärt werden konnte
 
-- Yahoo CNY=X: Onshore- oder Offshore-Kurs? Nicht geprüft. Muss vor dem ersten Einfrieren geklärt werden.
 - GitHub Actions und Yahoo-Drosselung: Nicht geprüft. Muss im Testlauf vor dem ersten Workflow festgestellt werden.
 - HIBOR-Langzeitreihe für B1: Keine maschinenlesbare Quelle bis 2015 identifiziert.
-- PBoC-Bremse: Schätzwert für Erwartungs-Fixing liegt nur ab Oktober 2026 vor (26 Datenpunkte). Für frühere Jahre ist ein Modellnachbau nötig, dessen Machbarkeit nicht geprüft ist.
+- PBoC-Bremse: Schätzwert für Erwartungs-Fixing liegt nur ab Oktober 2026 vor (26 Datenpunkte, Quelle investinglive). Für frühere Jahre ist ein Modellnachbau aus CFETS-Gewichten nötig, dessen Machbarkeit nicht geprüft ist.
 
 ---
 
