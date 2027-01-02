@@ -94,6 +94,61 @@ Keine Aktienkurse im Repo.
 
 ---
 
+## Spur 2: FX-bereinigtes Signal
+
+Das Erweitert-Signal (Spur 1) misst die Änderung des H/A-Abschlags über 364
+Tage. Es enthält jedoch einen Wechselkurseffekt: Bewegt sich USDCNY gegenüber
+USDHKD, ändert sich der Abschlag in HKD/CNY-Einheiten, auch wenn kein
+Hongkonger oder chinesischer Anleger seine Position verändert hat. Spur 2
+neutralisiert diesen Effekt.
+
+**Baustein 1 — FX-Neutralisierung:**
+
+`q = USDCNY / USDHKD`
+
+`D_ber = (1 + D_heute) * q_Vergleichstag / q_heute - 1`
+
+Das bereinigte Signal ist der Mittelwert der bereinigten Änderungen über alle
+Erweitert-Firmen. Der FX-Anteil (`anteil_yuan`) ergibt sich als Differenz:
+`signal_bereinigt − signal_spur1`.
+
+Invariante: `signal_spur1 + anteil_yuan = signal_bereinigt` (auf 0,002 PP
+genau, geprüft bei jedem Historiklauf).
+
+**Prüfung Bausteine 2 und 3:**
+
+Vor der Implementierung wurde untersucht, ob US-Zinsen (DGS2) und PBoC-Fixing
+(CNH/CNY-Prämie) über 4-Wochen-Schritte statistisch auf das FX-bereinigte
+Signal wirken. Methode: OLS mit Newey-West-Standardfehlern (3 Lags), Aufteilung
+in zwei Hälften.
+
+Ergebnis:
+- DGS2: Beta = +0,003, t = +0,21 — falsches Vorzeichen, nicht bestanden.
+- PBoC: Beta = −0,937, t = −1,06 — Betrag kleiner 2, nicht bestanden.
+
+Beide Kräfte durchgefallen. Spur 2 bleibt bei Baustein 1. Ein Beweis, dass
+Zinsen oder PBoC-Fixing nie auf den Abschlag wirken, ist das nicht. Die
+vollständigen Ergebnisse stehen in `reports/SPUR2_PRUEFUNG.md`.
+
+**Gespeichert wird:**
+
+`data/signal_bereinigt.csv`: Datum, signal_spur1, anteil_yuan,
+signal_bereinigt, Stufe, Zieldatum, Art. Append-only, gleiche Regeln wie
+signal.csv. Fehler in Spur 2 blockieren Spur 1 nicht (try/except-Schutz in
+01_daily.py).
+
+Für Vergleichsdaten vor 2019 wird `data/fx_historisch.csv` verwendet (FRED
+USDCNY und USDHKD vor 2019-01-02). Ab 2019 stammen die Vergleichskurse aus
+signal.csv.
+
+**Website:**
+
+Ein Knopf "Adjusted" blendet das bereinigte Signal als zweite Linie (Farbe
+#4DB397, linke Achse) ein und aus. Er ist unabhängig von den Zeitraum-Knöpfen.
+Der Tooltip zeigt signal_bereinigt und anteil_yuan.
+
+---
+
 ## Historische Daten
 
 - Signale ab 1. Januar 2019, berechnet aus den Eichler-Test-Rohdaten auf
