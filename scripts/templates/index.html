@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CNY Prediction Project</title>
+<meta name="description" content="Where is the Chinese yuan heading in one year?">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head><body>
+<header class="top"><div class="wrap"><h1>CNY Prediction Project</h1></div></header>
+<main>
+<section class="hero"><div class="wrap">
+  <div class="say">
+    <p class="kicker">Where is the Chinese yuan heading in one year?</p>
+    <h2><span>PREDICTION:</span><span>The CNY will be</span><span class="v" id="verdict"></span><span>in one year</span></h2>
+  </div>
+  <div class="dial">
+    <svg id="g" viewBox="0 0 440 440" role="img"></svg>
+    <dl class="facts">
+      <div><dt>DATE</dt><dd id="d1"></dd></div>
+      <div><dt>FORECAST FOR</dt><dd id="d2"></dd></div>
+      <div><dt>USD/CNY TODAY</dt><dd id="fx"></dd></div>
+    </dl>
+    <p class="track" id="track"></p>
+    <p class="small">The compass shows a direction, not the size of the move.</p>
+  </div>
+  <div class="cta">
+    <a href="https://buy.stripe.com/fZu4gy9yp6CTbqw3Ak5Vu00" target="_blank" rel="noopener">Support the Project</a>
+    <!-- NEWSLETTER PLACEHOLDER. Once the sign-up exists, replace the span with:
+         <a href="SIGN-UP-LINK" target="_blank" rel="noopener">Subscribe to Newsletter</a> -->
+    <span class="soon" title="Coming soon">Subscribe to Newsletter</span>
+  </div>
+</div></section>
+<section class="chart wrap">
+  <div class="bar">
+    <div class="seg"><button id="btn2025" aria-pressed="true">From Jan 2025</button><button id="btn2020" aria-pressed="false">From Jan 2020</button></div>
+    <button id="btnAdj" aria-pressed="false">Adjusted</button>
+    <select id="grpSel" aria-label="Group of companies">
+      <option value="all">All firms</option>
+      <optgroup label="Sectors">
+        <option value="financials">Financials</option>
+        <option value="energy">Energy &amp; materials</option>
+        <option value="industrials">Industrials, construction &amp; real estate</option>
+        <option value="transport">Transport &amp; utilities</option>
+        <option value="consumer">Consumer &amp; autos</option>
+        <option value="health">Health care</option>
+        <option value="technology">Technology &amp; telecom</option>
+      </optgroup>
+      <optgroup label="Market orientation">
+        <option value="export">Export-oriented (30%+ abroad)</option>
+        <option value="mixed">Mixed (10-30%)</option>
+        <option value="domestic">Domestic (under 10%)</option>
+      </optgroup>
+    </select>
+  </div>
+  <ul class="legend" id="legend"></ul>
+  <div class="axes"><span>Prediction (points)</span><span>Actual change (%) &uarr; stronger CNY</span></div>
+  <div id="graph"></div>
+</section>
+<section class="method" id="method"><div class="wrap"><div class="text">
+__METHOD_HTML__
+</div></div></section>
+</main>
+<footer class="foot"><div class="wrap">
+  <span>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a></span>
+  <span>Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a></span>
+  <span>Updated __TODAY_ISO__</span>
+</div></footer>
+<script>const APP=__DATA_JSON__;</script>
+<script src="assets/plotly-basic.min.js"></script>
+<script src="assets/site.js"></script>
+</body></html>
