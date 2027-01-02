@@ -6,9 +6,11 @@ Run after 01_daily.py:
   python scripts/03_website.py
 """
 
+import bisect
 import csv
 import datetime
 import json
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -19,7 +21,12 @@ SIGNAL_CSV  = DATA / "signal.csv"
 SIG_BER_CSV = DATA / "signal_bereinigt.csv"
 INDEX_HTML  = DOCS / "index.html"
 
-LOOKBACK_DAYS = 364
+LOOKBACK_DAYS   = 364
+FALLBACK_DAYS   = 28
+MIN_GROUP_FIRMS = 5
+SIGNAL_START    = datetime.date(2019, 1, 1)
+ABSCHLAEGE_CSV  = DATA / "abschlaege.csv"
+PAIRS_CSV       = ROOT / "config" / "pairs_all.csv"
 
 # Placeholders replaced at build time (avoids brace-escaping in JavaScript)
 _PLACEHOLDER_DATA = "__DATA_JSON__"
@@ -46,9 +53,10 @@ header p{font-size:clamp(18px,3.8vw,25px);line-height:1.3;margin:0;color:#42645F
 .facts div{font-size:12px;color:#666;letter-spacing:.06em}
 .facts b{display:block;font-size:17px;color:#222;font-weight:600;margin-top:2px}
 .note{font-size:12px;color:#777;margin-top:16px}
-.toggle-row{display:flex;gap:8px;margin-bottom:12px}
+.toggle-row{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
 .btn{padding:5px 12px;border:1px solid #ccc;background:#fff;border-radius:4px;cursor:pointer;font-size:13px;color:#444}
 .btn.active{background:#42645F;color:#fff;border-color:#42645F}
+.grp-sel{font-size:13px;border:1px solid #ccc;border-radius:4px;padding:4px 8px;color:#444;background:#fff;cursor:pointer;margin-left:auto;max-width:260px}
 #graph{width:100%;height:360px}
 .comment{font-size:0.85rem;line-height:1.6;color:#444;margin-top:8px;
   border-top:1px solid #eee;padding-top:12px;min-height:60px}
@@ -81,6 +89,23 @@ footer a{color:#42645F}
     <button class="btn active" id="btn2025" onclick="setStart(2025)">From Jan 2025</button>
     <button class="btn" id="btn2020" onclick="setStart(2020)">From Jan 2020</button>
     <button class="btn" id="btnAdj" onclick="toggleAdj()" style="margin-left:8px;border-color:#4DB397;color:#4DB397">Adjusted</button>
+    <select class="grp-sel" id="grpSel" onchange="setGroup(this.value)">
+      <option value="all">All firms</option>
+      <optgroup label="Sectors">
+        <option value="financials">Financials</option>
+        <option value="energy">Energy &amp; materials</option>
+        <option value="industrials">Industrials, construction &amp; real estate</option>
+        <option value="transport">Transport &amp; utilities</option>
+        <option value="consumer">Consumer &amp; autos</option>
+        <option value="health">Health care</option>
+        <option value="technology">Technology &amp; telecom</option>
+      </optgroup>
+      <optgroup label="Market orientation">
+        <option value="export">Export-oriented (30%+ abroad)</option>
+        <option value="mixed">Mixed (10–30%)</option>
+        <option value="domestic">Domestic (under 10%)</option>
+      </optgroup>
+    </select>
   </div>
   <div id="graph"></div>
   <p style="font-size:11px;color:#999;margin:6px 0 0">
@@ -142,6 +167,18 @@ if(lat.hit2022!=null)document.getElementById('track').innerHTML='TRACK RECORD: <
 const g=APP.graph;
 const today='__TODAY_ISO__';
 
+const GRP_LABELS={
+  financials:'Financials',energy:'Energy & materials',
+  industrials:'Industrials, construction & real estate',
+  transport:'Transport & utilities',consumer:'Consumer & autos',
+  health:'Health care',technology:'Technology & telecom',
+  export:'Export-oriented',mixed:'Mixed',domestic:'Domestic'
+};
+
+let curYear=2025;
+let curGroup='all';
+let showAdj=false;
+
 function makeTraces(startYear){
   const startISO=startYear+'-01-01';
   const red_h=g.red.filter(d=>d.x>=startISO&&!d.live);
@@ -149,12 +186,28 @@ function makeTraces(startYear){
   const blk=g.black.filter(d=>d.x>=startISO);
   const mkHover=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
   const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' pp<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' pp';
-  const traces=[
-    {x:blk.map(d=>d.x),y:blk.map(d=>d.y),
-      name:'Actual USD/CNY change YoY',mode:'lines',
-      line:{color:'#222',width:1.5},yaxis:'y2',
-      hovertemplate:'%{x}<br>Actual change: %{y:.2f}%<br>CNY now: %{customdata[0]}<br>CNY 1y ago: %{customdata[1]}<extra></extra>',
-      customdata:blk.map(d=>[d.cx,d.cp])},
+
+  const blkTrace={x:blk.map(d=>d.x),y:blk.map(d=>d.y),
+    name:'Actual USD/CNY change YoY',mode:'lines',
+    line:{color:'#222',width:1.5},yaxis:'y2',
+    hovertemplate:'%{x}<br>Actual change: %{y:.2f}%<br>CNY now: %{customdata[0]}<br>CNY 1y ago: %{customdata[1]}<extra></extra>',
+    customdata:blk.map(d=>[d.cx,d.cp])};
+
+  if(curGroup!=='all' && g.groups && g.groups[curGroup]){
+    const grpLabel=GRP_LABELS[curGroup]||curGroup;
+    const grpAll=g.groups[curGroup].filter(d=>d.x>=startISO);
+    const mkGrpHover=(d)=>d.y===null?'':'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Firms: '+d.n;
+    return [
+      blkTrace,
+      {x:red_h.map(d=>d.x),y:red_h.map(d=>d.y),
+        name:'All firms',mode:'lines',line:{color:'#bbb',width:1},hoverinfo:'none'},
+      {x:grpAll.map(d=>d.x),y:grpAll.map(d=>d.y),
+        name:grpLabel,mode:'lines',line:{color:'#C23B37',width:2},
+        connectgaps:false,hoverinfo:'text',text:grpAll.map(mkGrpHover)},
+    ];
+  }
+
+  const traces=[blkTrace,
     {x:red_h.map(d=>d.x),y:red_h.map(d=>d.y),
       name:'Prediction (historical)',mode:'lines',
       line:{color:'#C23B37',width:1.5},
@@ -185,26 +238,13 @@ function makeTraces(startYear){
   return traces;
 }
 
-let curYear=2025;
-let showAdj=false;
-function setStart(y){
-  curYear=y;
-  document.getElementById('btn2025').className='btn'+(y===2025?' active':'');
-  document.getElementById('btn2020').className='btn'+(y===2020?' active':'');
-  Plotly.react('graph',makeTraces(y),makeLayout(y),{responsive:true});
-}
-function toggleAdj(){
-  showAdj=!showAdj;
-  const b=document.getElementById('btnAdj');
-  b.style.background=showAdj?'#4DB397':'';
-  b.style.color=showAdj?'#fff':'#4DB397';
-  b.style.borderColor='#4DB397';
-  Plotly.react('graph',makeTraces(curYear),makeLayout(curYear),{responsive:true});
-}
-
 function makeLayout(startYear){
   const iso=startYear+'-01-01';
-  const ys=[...g.red,...(showAdj&&g.teal?g.teal:[])].filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
+  let ys=[...g.red,...(showAdj&&g.teal?g.teal:[])].filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
+  if(curGroup!=='all' && g.groups && g.groups[curGroup]){
+    const gy=g.groups[curGroup].filter(d=>d.x>=iso&&d.y!==null).map(d=>Math.abs(d.y));
+    if(gy.length) ys=[...ys,...gy];
+  }
   const ya=g.black.filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
   const Ms=Math.max(5,...ys)*1.1;
   const Ma=Math.max(5,...ya)*1.1;
@@ -228,6 +268,33 @@ function makeLayout(startYear){
   };
 }
 
+function setStart(y){
+  curYear=y;
+  document.getElementById('btn2025').className='btn'+(y===2025?' active':'');
+  document.getElementById('btn2020').className='btn'+(y===2020?' active':'');
+  Plotly.react('graph',makeTraces(y),makeLayout(y),{responsive:true});
+}
+function setGroup(key){
+  curGroup=key;
+  const b=document.getElementById('btnAdj');
+  if(key==='all'){
+    b.disabled=false;b.style.opacity='1';b.style.cursor='pointer';
+  } else {
+    if(showAdj){showAdj=false;b.style.background='';b.style.color='#4DB397';}
+    b.disabled=true;b.style.opacity='0.4';b.style.cursor='not-allowed';
+  }
+  Plotly.react('graph',makeTraces(curYear),makeLayout(curYear),{responsive:true});
+}
+function toggleAdj(){
+  if(curGroup!=='all')return;
+  showAdj=!showAdj;
+  const b=document.getElementById('btnAdj');
+  b.style.background=showAdj?'#4DB397':'';
+  b.style.color=showAdj?'#fff':'#4DB397';
+  b.style.borderColor='#4DB397';
+  Plotly.react('graph',makeTraces(curYear),makeLayout(curYear),{responsive:true});
+}
+
 Plotly.newPlot('graph',makeTraces(2025),makeLayout(2025),{responsive:true});
 (function(){var c=document.getElementById('comment');if(c&&!c.textContent.trim())c.closest('.card').style.display='none';})();
 </script>
@@ -246,8 +313,13 @@ def load_signal():
 
 
 def compute_hit_rate(rows, start_year=2022):
-    """Percent of non-neutral signals since start_year where direction matched actual CNY change."""
+    """Percent of resolved signals since start_year where direction matched actual CNY change.
+
+    Resolved = zieldatum <= last date in signal.csv.
+    Fallback: rate at zieldatum, else last available up to 10 days before. Never after.
+    """
     by_date = {r["date"]: float(r["usdcny"]) for r in rows}
+    max_date = max(by_date) if by_date else ""
     hits = total = 0
     for r in rows:
         if int(r["date"][:4]) < start_year:
@@ -256,16 +328,15 @@ def compute_hit_rate(rows, start_year=2022):
             continue
         sig = float(r["signal_erw"])
         zd = r["zieldatum"]
+        if zd > max_date:
+            continue
         cny_target = by_date.get(zd)
         if cny_target is None:
             base = datetime.date.fromisoformat(zd)
-            for off in range(1, 29):
-                for s in (-1, 1):
-                    v = by_date.get((base + datetime.timedelta(days=off * s)).isoformat())
-                    if v is not None:
-                        cny_target = v
-                        break
-                if cny_target is not None:
+            for off in range(1, 11):
+                v = by_date.get((base - datetime.timedelta(days=off)).isoformat())
+                if v is not None:
+                    cny_target = v
                     break
         if cny_target is None:
             continue
@@ -286,6 +357,122 @@ def load_signal_bereinigt():
             if r.get("signal_bereinigt"):
                 rows.append(r)
     return rows
+
+
+def compute_group_signals(signal_rows):
+    """Compute sector/orientation signals for each signal date (Erweitert firms only).
+
+    Returns dict: group_key → [{x, y, n, sd}, ...] with y=None where < MIN_GROUP_FIRMS.
+    Safe: any exception returns {} so the daily run is never blocked.
+    """
+    import sys
+    try:
+        if not ABSCHLAEGE_CSV.exists() or not PAIRS_CSV.exists():
+            return {}
+
+        SEKTOR_MAP = {
+            "Finanzen":                      "financials",
+            "Energie und Rohstoffe":         "energy",
+            "Industrie, Bau und Immobilien": "industrials",
+            "Verkehr und Versorger":         "transport",
+            "Konsum und Autos":              "consumer",
+            "Gesundheit":                    "health",
+            "Technologie und Telekom":       "technology",
+        }
+        AUSRICHTUNG_MAP = {
+            "Exportorientiert": "export",
+            "Gemischt":         "mixed",
+            "Binnenmarkt":      "domestic",
+        }
+        SEKTOR_KEYS = set(SEKTOR_MAP.values())
+
+        firm_sektor      = {}
+        firm_ausrichtung = {}
+        sektor_firms     = defaultdict(set)
+        ausrichtung_firms = defaultdict(set)
+        with open(PAIRS_CSV, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                if r["Gruppe"] != "Erweitert":
+                    continue
+                h = r["H-Nummer"]
+                s = SEKTOR_MAP.get(r["Branche"])
+                a = AUSRICHTUNG_MAP.get(r["Ausrichtung"])
+                if s:
+                    firm_sektor[h] = s
+                    sektor_firms[s].add(h)
+                if a:
+                    firm_ausrichtung[h] = a
+                    ausrichtung_firms[a].add(h)
+
+        all_h = set(firm_sektor) | set(firm_ausrichtung)
+
+        hist_dates_map = defaultdict(list)
+        hist_vals_map  = defaultdict(list)
+        date_h_map     = defaultdict(dict)
+
+        with open(ABSCHLAEGE_CSV, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                h = row["h_code"]
+                if h not in all_h:
+                    continue
+                dt = datetime.date.fromisoformat(row["date"])
+                D  = float(row["D"])
+                hist_dates_map[h].append(dt)
+                hist_vals_map[h].append(D)
+                date_h_map[row["date"]][h] = D
+
+        for h in list(hist_dates_map):
+            paired = sorted(zip(hist_dates_map[h], hist_vals_map[h]))
+            hist_dates_map[h] = [p[0] for p in paired]
+            hist_vals_map[h]  = [p[1] for p in paired]
+
+        def get_prior_h(h_code, today):
+            dates = hist_dates_map.get(h_code)
+            if not dates:
+                return None
+            target = today - datetime.timedelta(days=LOOKBACK_DAYS)
+            i = bisect.bisect_right(dates, target) - 1
+            if i < 0:
+                return None
+            gap = (target - dates[i]).days
+            return hist_vals_map[h_code][i] if gap <= FALLBACK_DAYS else None
+
+        all_keys = list(SEKTOR_MAP.values()) + list(AUSRICHTUNG_MAP.values())
+        results = {k: [] for k in all_keys}
+
+        for r in signal_rows:
+            if not r.get("signal_erw"):
+                continue
+            sig_date  = r["date"]
+            zieldatum = r["zieldatum"]
+            today     = datetime.date.fromisoformat(sig_date)
+            today_map = date_h_map.get(sig_date, {})
+
+            for key in all_keys:
+                if key in SEKTOR_KEYS:
+                    group_h = sektor_firms[key] & today_map.keys()
+                else:
+                    group_h = ausrichtung_firms[key] & today_map.keys()
+
+                changes = []
+                for h in group_h:
+                    prior = get_prior_h(h, today)
+                    if prior is not None:
+                        changes.append((today_map[h] - prior) * 100)
+
+                if len(changes) >= MIN_GROUP_FIRMS:
+                    results[key].append({"x": zieldatum,
+                                         "y": round(sum(changes) / len(changes), 3),
+                                         "n": len(changes), "sd": sig_date})
+                else:
+                    results[key].append({"x": zieldatum, "y": None,
+                                         "n": 0, "sd": sig_date})
+
+        return results
+
+    except Exception as exc:
+        print(f"WARNING: group signals failed — {exc}", file=sys.stderr)
+        return {}
 
 
 def build_data(rows, ber_rows=None):
@@ -323,15 +510,12 @@ def build_data(rows, ber_rows=None):
                     - datetime.timedelta(days=LOOKBACK_DAYS)).isoformat()
         prior_cny = by_date.get(prior_dt)
         if prior_cny is None:
-            for off in range(1, 29):
-                for sign in (-1, 1):
-                    d2 = (datetime.date.fromisoformat(sig_date)
-                          - datetime.timedelta(days=LOOKBACK_DAYS + off * sign))
-                    v2 = by_date.get(d2.isoformat())
-                    if v2 is not None:
-                        prior_cny = v2
-                        break
-                if prior_cny is not None:
+            for off in range(1, 29):  # backwards only — never a later rate
+                d2 = (datetime.date.fromisoformat(sig_date)
+                      - datetime.timedelta(days=LOOKBACK_DAYS + off))
+                v2 = by_date.get(d2.isoformat())
+                if v2 is not None:
+                    prior_cny = v2
                     break
 
         if prior_cny is not None and prior_cny > 0:
@@ -392,6 +576,9 @@ def main():
     if lat and hit is not None:
         lat["hit2022"] = hit
     gdata    = build_data(rows, ber_rows)
+    groups   = compute_group_signals(rows)
+    if groups:
+        gdata["groups"] = groups
     html     = build_html(lat, gdata)
 
     DOCS.mkdir(exist_ok=True)
