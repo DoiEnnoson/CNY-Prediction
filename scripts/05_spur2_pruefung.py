@@ -248,22 +248,44 @@ def main():
                 continue
             y_data[d][h] = math.log(1 + D) - ln_q
 
-    dates_y = sorted(y_data)
-    print(f"  y computed for {len(dates_y)} dates ({n_no_fx} dates skipped: no FX)")
+    print(f"  y computed for {len(y_data)} dates ({n_no_fx} dates skipped: no FX)")
 
-    # Nur Daten mit >= MIN_FIRMS Firmen fuer saubere Schritte
-    dates_ok = [d for d in dates_y if len(y_data[d]) >= MIN_FIRMS]
-    print(f"  Dates with >= {MIN_FIRMS} firms: {len(dates_ok)}")
+    # ── Jeden Wert seiner Kalenderwoche zuordnen (Mittwoch als Wochendatum) ──
+    def canonical_wed(d):
+        return d + datetime.timedelta(days=2 - d.weekday())
 
-    # ── 4-Wochen-Schritte ─────────────────────────────────────────────────
-    # Schritt: date[i] → date[i+4] (≈4 Wochen Abstand), advance by 4 (kein Overlap)
-    print(f"\nBuilding {STEP_WEEKS}-week non-overlapping steps...")
-    steps = []  # list of (date_start, date_end)
-    i = 0
-    while i + STEP_WEEKS < len(dates_ok):
-        steps.append((dates_ok[i], dates_ok[i + STEP_WEEKS]))
-        i += STEP_WEEKS
-    print(f"  {len(steps)} steps total")
+    print("\nMapping dates to canonical Wednesdays...")
+    week_y = {}  # {canonical_wednesday: (actual_date, {h_code: y})}
+    for d in sorted(y_data):
+        if len(y_data[d]) < MIN_FIRMS:
+            continue
+        wed = canonical_wed(d)
+        if wed not in week_y:
+            week_y[wed] = (d, y_data[d])
+        else:
+            existing_d, existing_firms = week_y[wed]
+            # Prefer actual Wednesday; otherwise the date with more firms
+            if d.weekday() == 2:
+                week_y[wed] = (d, y_data[d])
+            elif existing_d.weekday() != 2 and len(y_data[d]) > len(existing_firms):
+                week_y[wed] = (d, y_data[d])
+
+    week_y_flat = {wed: firms for wed, (_, firms) in week_y.items()}
+    wednesdays  = sorted(week_y_flat)
+    print(f"  Canonical Wednesdays with >= {MIN_FIRMS} firms: {len(wednesdays)}")
+
+    # ── Feste 28-Tage-Schritte ────────────────────────────────────────────
+    # Schritte auf feste Kalenderdaten: Mittwoch W → W+28; fehlt W+28, entfällt.
+    print(f"\nBuilding fixed 28-day steps...")
+    steps = []
+    current = wednesdays[0]
+    last_w  = wednesdays[-1]
+    while current + datetime.timedelta(days=28) <= last_w:
+        next_w = current + datetime.timedelta(days=28)
+        if next_w in week_y_flat:
+            steps.append((current, next_w))
+        current = next_w
+    print(f"  {len(steps)} fixed 28-day steps")
 
     # ── Measures vorbereiten ───────────────────────────────────────────────
     def get_dgs2(d):
@@ -291,8 +313,8 @@ def main():
     n_skip = 0
 
     for d_start, d_end in steps:
-        y_start = y_data.get(d_start, {})
-        y_end   = y_data.get(d_end, {})
+        y_start = week_y_flat.get(d_start, {})
+        y_end   = week_y_flat.get(d_end, {})
 
         # Firms present at both dates (Erweitert only)
         common = set(y_start) & set(y_end)
@@ -420,8 +442,8 @@ def main():
         for grp_name, grp_set in [("Finanz+Immobilien", fin_immo), ("Rest", andere)]:
             sub_steps = []
             for s in step_data:
-                y_start = y_data.get(s["date_start"], {})
-                y_end   = y_data.get(s["date_end"], {})
+                y_start = week_y_flat.get(s["date_start"], {})
+                y_end   = week_y_flat.get(s["date_end"], {})
                 common_grp = set(y_start) & set(y_end) & grp_set
                 if len(common_grp) < 3:
                     continue
@@ -454,9 +476,16 @@ def main():
         w("# Spur 2 Prüfung: Baustein 2 (DGS2) und Baustein 3 (PBoC)\n\n")
         w(f"Stand: {datetime.date.today()}  |  "
           f"Datenbasis: {DISC_START} bis {DISC_END}  |  "
-          f"Schritte: {STEP_WEEKS} Wochen, ohne Überlappung  |  "
-          f"Newey-West SE: {NW_LAGS} Lags\n\n")
-        w(f"Gesamtschritte: {len(step_data)}\n\n")
+          f"Feste 28-Tage-Schritte  |  Newey-West SE: {NW_LAGS} Lags\n\n")
+        w(f"Gesamtschritte (feste 28-Tage-Schritte, kanonische Mittwoche): "
+          f"{len(step_data)}\n\n")
+        w("**Methodik:** Jeder Wochenwert wird seinem kanonischen Mittwoch "
+          "(Mittwoch der ISO-Kalenderwoche) zugeordnet. Schritte sind feste "
+          "28-Tage-Intervalle auf dem Kalender. Fehlt ein Mittwoch, "
+          "entfällt der Schritt.\n\n")
+        w("**Früherer Lauf (positionale Schritte, Läufe mit Ersatztagen):** "
+          "DGS2 beta=−0.007, t=−0.42; PBoC beta=−0.553, t=−0.45; "
+          "beide nicht bestanden.\n\n")
         w("---\n\n")
 
         for res, n_solo, n_jnt in [
@@ -519,7 +548,12 @@ def main():
         if not passing:
             w("Kein Baustein besteht. Spur 2 = reine FX-Bereinigung (Baustein 1).\n\n")
         w("Dieses Ergebnis steht fest und wird nicht durch andere Laufzeiten, "
-          "Zeiträume oder Messgrößen ergänzt oder korrigiert.\n")
+          "Zeiträume oder Messgrößen ergänzt oder korrigiert.\n\n")
+        w("**Hinweis zur Reichweite:** Durchgefallen ist der Zusammenhang über "
+          "vier Wochen mit dieser Messgröße in diesem Zeitraum. Das ist kein "
+          "Beweis, dass US-Zinsen oder PBoC-Fixing nie auf den Abschlag wirken. "
+          "Es bedeutet, dass dieser Effekt mit der gewählten Messgröße und "
+          "diesem Zeitfenster nicht nachweisbar ist.\n")
 
     print(f"Written: {REPORT}")
     print("\n=== Done ===")

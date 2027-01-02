@@ -44,7 +44,6 @@ PRE2019        = datetime.date(2019, 1, 1)
 
 SIG_BER_COLS = [
     "date", "signal_spur1", "anteil_yuan",
-    "anteil_zinsen", "anteil_pboc",
     "signal_bereinigt", "stufe", "zieldatum", "art",
 ]
 
@@ -216,8 +215,6 @@ def main():
             "date":             sig["date"],
             "signal_spur1":     round(sig_1, 3),
             "anteil_yuan":      round(anteil_yuan, 3),
-            "anteil_zinsen":    "",
-            "anteil_pboc":      "",
             "signal_bereinigt": round(sig_b1, 3),
             "stufe":            classify(sig_b1),
             "zieldatum":        sig["zieldatum"],

@@ -26,10 +26,12 @@ ROOT   = Path(__file__).parent.parent
 CONFIG = ROOT / "config"
 DATA   = ROOT / "data"
 
-PAIRS_CSV  = CONFIG / "pairs_all.csv"
-STARTS_CSV = CONFIG / "pair_starts.csv"
-ABSCHLAEGE = DATA / "abschlaege.csv"
-SIGNAL_CSV = DATA / "signal.csv"
+PAIRS_CSV    = CONFIG / "pairs_all.csv"
+STARTS_CSV   = CONFIG / "pair_starts.csv"
+ABSCHLAEGE   = DATA / "abschlaege.csv"
+SIGNAL_CSV   = DATA / "signal.csv"
+SIG_BER_CSV  = DATA / "signal_bereinigt.csv"
+FX_HIST_CSV  = DATA / "fx_historisch.csv"
 
 STARTUP_DAYS  = 84
 LOOKBACK_DAYS = 364
@@ -41,6 +43,11 @@ MAX_JUMP      = 1.30
 SIGNAL_COLS = [
     "date", "fetch_time", "usdcny", "usdhkd", "n_firms",
     "signal_erw", "stufe", "signal_eichler", "zieldatum", "art", "fx_quelle",
+]
+
+SIG_BER_COLS = [
+    "date", "signal_spur1", "anteil_yuan",
+    "signal_bereinigt", "stufe", "zieldatum", "art",
 ]
 
 
@@ -316,6 +323,47 @@ def get_last_D(hist, h_code, today):
     return None
 
 
+def get_prior_with_date(hist, h_code, today):
+    """Like get_prior but also returns the comparison date."""
+    recs = hist.get(h_code, [])
+    if not recs:
+        return None, None
+    target   = today - datetime.timedelta(days=LOOKBACK_DAYS)
+    best_val, best_date, best_gap = None, None, None
+    for d, v in recs:
+        if d > target:
+            continue
+        gap = (target - d).days
+        if gap <= FALLBACK_DAYS and (best_gap is None or gap < best_gap):
+            best_val, best_date, best_gap = v, d, gap
+    return best_val, best_date
+
+
+def load_fx_all():
+    """Build {date: (cny, hkd)} from signal.csv and fx_historisch.csv."""
+    fx = {}
+    if FX_HIST_CSV.exists():
+        with open(FX_HIST_CSV, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                d = datetime.date.fromisoformat(r["date"])
+                fx[d] = (float(r["usdcny"]), float(r["usdhkd"]))
+    if SIGNAL_CSV.exists():
+        with open(SIGNAL_CSV, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                d = datetime.date.fromisoformat(r["date"])
+                if r.get("usdcny") and r.get("usdhkd"):
+                    fx[d] = (float(r["usdcny"]), float(r["usdhkd"]))
+    return fx
+
+
+def classify_ber(sig_pp):
+    if   sig_pp >  5: return  2
+    elif sig_pp >  1: return  1
+    elif sig_pp >= -1: return  0
+    elif sig_pp >= -5: return -1
+    else:              return -2
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true",
@@ -524,6 +572,61 @@ def main():
         w.writerow(row)
 
     print(f"Written: {len(new_items)} abschlaege, 1 signal.")
+
+    # ── Spur 2: FX-bereinigtes Signal (Baustein 1) ─────────────────────────
+    # Fehler in Spur 2 duerfen Spur 1 nie aufhalten.
+    try:
+        if sig_erw is not None:
+            fx_all  = load_fx_all()
+            q_today = usdcny / usdhkd
+            changes_ber = []
+
+            for item in new_items:
+                if item["h_code"] not in erweitert_set:
+                    continue
+                d_today = item["D"]
+                d_comp, comp_date = get_prior_with_date(hist, item["h_code"], today)
+                if d_comp is None or comp_date is None:
+                    continue
+                cny_comp = hkd_comp = None
+                for back in range(4):
+                    fxd = comp_date - datetime.timedelta(days=back)
+                    if fxd in fx_all:
+                        cny_comp, hkd_comp = fx_all[fxd]
+                        break
+                if cny_comp is None or hkd_comp is None:
+                    continue
+                q_comp = cny_comp / hkd_comp
+                d_ber  = (1 + d_today) * q_comp / q_today - 1
+                changes_ber.append((d_ber - d_comp) * 100)
+
+            if len(changes_ber) >= MIN_FIRMS:
+                sig_b1      = sum(changes_ber) / len(changes_ber)
+                anteil_yuan = sig_b1 - sig_erw
+                ber_row = {
+                    "date":             str(today),
+                    "signal_spur1":     round(sig_erw, 3),
+                    "anteil_yuan":      round(anteil_yuan, 3),
+                    "signal_bereinigt": round(sig_b1, 3),
+                    "stufe":            classify_ber(sig_b1),
+                    "zieldatum":        str(today + datetime.timedelta(days=LOOKBACK_DAYS)),
+                    "art":              "test" if test_mode else "live",
+                }
+                new_ber_hdr = not SIG_BER_CSV.exists()
+                with open(SIG_BER_CSV, "a", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=SIG_BER_COLS)
+                    if new_ber_hdr:
+                        w.writeheader()
+                    w.writerow(ber_row)
+                print(f"Spur 2 written: signal_bereinigt={sig_b1:+.3f}  "
+                      f"anteil_yuan={anteil_yuan:+.3f}  n={len(changes_ber)}")
+            else:
+                print(f"Spur 2: not enough Erweitert firms "
+                      f"({len(changes_ber)} < {MIN_FIRMS}). Skipped.")
+        else:
+            print("Spur 2: skipped (sig_erw is None).")
+    except Exception as exc:
+        print(f"Spur 2 ERROR (Spur 1 unaffected): {exc}")
 
 
 if __name__ == "__main__":
