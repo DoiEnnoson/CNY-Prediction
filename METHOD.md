@@ -1,6 +1,6 @@
 # Method
 
-## The idea
+## The Idea
 
 More than 200 Chinese companies are listed twice, in mainland China (A-shares) and in Hong Kong (H-shares). Both shares belong to the same company and carry the same dividend rights. Both markets are therefore judging the same businesses in the same economy, that of mainland China.
 
@@ -10,7 +10,7 @@ In 2011 the economist Stefan Eichler showed that this discount contains an expec
 
 This project turns that idea into a daily forecast. It began as a reconstruction of Eichler's paper, which is documented in the [Eichler-Test](https://doiennoson.github.io/Eichler-Test/).
 
-## How the prediction is calculated
+## How The Prediction Is Calculated
 
 **1. The discount.** For each company, both share prices are converted into US dollars.
 
@@ -34,17 +34,17 @@ A value of -0.30 means that the share costs 30 percent less in Hong Kong than on
 
 "Much weaker" means that the discount has moved a long way. It does not mean that the yuan will. The model gives a direction and no price target.
 
-## Which companies are included
+## Which Companies Are Included
 
 The prediction uses the companies with both listings that were not part of Eichler's original sample ([full list of companies](https://github.com/DoiEnnoson/CNY-Prediction/blob/main/config/companies.csv)). His 17 companies are calculated separately. That keeps the test honest, because the rule was found with one group of companies and checked with another. A newly listed company is left out for its first 84 days, when prices are often erratic.
 
-## What is stored every day
+## What Is Stored Every Day
 
 On each day when both stock markets are open, prices are collected after the close, at 20:03 Beijing time. The discounts, the exchange rates and the prediction are then stored and are not changed afterwards. A day counts only if prices from both exchanges and both exchange rates are available. If fewer than 80 percent of the usual companies can be calculated, nothing is stored.
 
 Live forecasts start on 4 January 2027. Everything before that date was calculated in hindsight, with the same formula. Where the data come from is listed at the end of this page.
 
-## How good has it been?
+## How Good Has It Been?
 
 The rules were fixed in writing before the method was tested on the new companies. The test used weekly data and asked one question, namely whether the yuan moved in the predicted direction over the following year.
 
@@ -60,7 +60,7 @@ Between mid-2017 and 2021 the method was wrong more often than right. In the dai
 
 There is a second limit. Each forecast covers a full year, so neighbouring days share almost the same year. The results since 2022 rest on about four independent years, however many days are counted. That is enough to say that the idea has not been refuted. It is not enough to call it proven, and the track record should not be read as a probability.
 
-## The adjusted line
+## The Adjusted Line
 
 When the yuan rises and share prices stay where they are, the discount still changes. Converted into dollars, the mainland share has become more expensive and the Hong Kong share has not. Part of the prediction is therefore only an echo of what the exchange rate has already done.
 
@@ -70,11 +70,11 @@ Neither version is the correct one. If Hong Kong does not follow a rising yuan, 
 
 Two further explanations were tested, US interest rates and the central bank's daily fixing. Neither explained the four-week changes in the discount reliably, so neither is used.
 
-## Sectors and market orientation
+## Sectors And Market Orientation
 
 The chart can also show single sectors, or companies grouped by their share of revenue from abroad. These views show which companies drive the prediction. They do not change it. The grouping by foreign revenue is based on recent annual reports and is applied to all earlier years.
 
-## Sources and data
+## Sources And Data
 
 **Paper:** Stefan Eichler (2011): [Exchange rate expectations and the pricing of Chinese cross-listed stocks](https://econpapers.repec.org/RePEc:eee:jbfina:v:35:y:2011:i:2:p:443-455). *Journal of Banking & Finance* 35(2), 443-455.
 
