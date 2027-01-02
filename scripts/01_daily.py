@@ -462,14 +462,20 @@ def main():
 
     hist = load_abschlaege()
 
-    # Previous valid-pair count for 80% check
+    # Median pair count over last 10 stored trading days for 80% check
     prev_count = 0
     if hist:
-        all_dates = [d for recs in hist.values() for d, _ in recs]
-        if all_dates:
-            last_d = max(all_dates)
-            prev_count = sum(1 for recs in hist.values()
-                             if any(d == last_d for d, _ in recs))
+        all_dates_sorted = sorted({d for recs in hist.values() for d, _ in recs},
+                                  reverse=True)
+        last_10 = all_dates_sorted[:10]
+        if last_10:
+            counts = sorted(
+                sum(1 for recs in hist.values() if any(d2 == day for d2, _ in recs))
+                for day in last_10
+            )
+            mid = len(counts) // 2
+            prev_count = (counts[mid] if len(counts) % 2
+                          else (counts[mid - 1] + counts[mid]) // 2)
 
     # ── Discounts ──────────────────────────────────────────────────────────
     new_items = []
@@ -505,7 +511,7 @@ def main():
         new_items.append({"date": today, "h_code": h_code, "D": round(D, 6)})
 
     n = len(new_items)
-    print(f"Valid pairs: {n}  prev day: {prev_count}  jump-skipped: {len(skip_jump)}")
+    print(f"Valid pairs: {n}  median-10: {prev_count}  jump-skipped: {len(skip_jump)}")
 
     if prev_count > 0 and n < prev_count * MIN_FRACTION:
         print(f"ERROR: 80% check failed ({n}/{prev_count} = {n / prev_count:.0%}). Exit red.")
@@ -530,8 +536,8 @@ def main():
         stufe, label = classify(sig_erw)
         print(f"Signal Erweitert: {sig_erw:+.3f} PP -> Stufe {stufe} ({label})  n={len(changes_erw)}")
     else:
-        sig_erw, stufe = None, None
-        print(f"Signal: not enough Erweitert firms ({len(changes_erw)} < {MIN_FIRMS})")
+        print(f"ERROR: not enough Erweitert firms ({len(changes_erw)} < {MIN_FIRMS}). Exit red.")
+        sys.exit(1)
 
     sig_eo = sum(changes_eo) / len(changes_eo) if changes_eo else None
     if sig_eo is not None:

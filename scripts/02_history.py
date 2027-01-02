@@ -37,6 +37,7 @@ STARTUP_DAYS  = 84
 LOOKBACK_DAYS = 364
 FALLBACK_DAYS = 28
 MIN_FIRMS     = 10
+MIN_FRACTION  = 0.80
 MAX_JUMP      = 1.30
 
 HIST_START    = datetime.date(2017, 12, 1)
@@ -303,6 +304,22 @@ def main():
 
     signal_dates = sorted({dt for dt, h, D in filtered if dt >= SIGNAL_START})
 
+    # Per-date pair counts for the 80% median check
+    _date_counts: dict = {}
+    for dt_c, _h, _D in filtered:
+        _date_counts[dt_c] = _date_counts.get(dt_c, 0) + 1
+    _all_dates_sorted = sorted(_date_counts)
+
+    def _median_ref_count(before: datetime.date) -> int:
+        """Median pair count of the last 10 stored trading days before *before*."""
+        prior_dates = [d for d in _all_dates_sorted if d < before]
+        last_10 = prior_dates[-10:]
+        if not last_10:
+            return 0
+        counts = sorted(_date_counts[d] for d in last_10)
+        mid = len(counts) // 2
+        return counts[mid] if len(counts) % 2 else (counts[mid - 1] + counts[mid]) // 2
+
     def get_prior(h_code, today):
         """D from 364 days ago — only PRIOR dates (never later), fallback up to 28 days back."""
         recs = hist.get(h_code, [])
@@ -319,10 +336,19 @@ def main():
         return best
 
     signal_rows = []
+    n_80pct_skip = 0
 
     for dt in signal_dates:
         today_map = {h: D for d, h, D in filtered if d == dt}
         if not today_map:
+            continue
+
+        # 80% check: at least 80% of median pair count over last 10 stored days
+        ref_count = _median_ref_count(dt)
+        n_today   = len(today_map)
+        if ref_count > 0 and n_today < ref_count * MIN_FRACTION:
+            print(f"  80% skip: {dt} ({n_today}/{ref_count} = {n_today/ref_count:.0%})")
+            n_80pct_skip += 1
             continue
 
         cny_val, cny_src = get_fx(cny_series, dt)
@@ -368,7 +394,7 @@ def main():
             "fx_quelle":      fx_src,
         })
 
-    print(f"Signal rows: {len(signal_rows)}")
+    print(f"Signal rows: {len(signal_rows)}  (80%-skipped: {n_80pct_skip})")
 
     # Spot-check Dec 23, 2026
     dec23 = next((r for r in signal_rows if r["date"] == "2026-12-23"), None)
