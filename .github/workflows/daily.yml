@@ -42,6 +42,10 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             python scripts/01_daily.py --dry-run
           elif [ -n "${{ inputs.test_date }}" ]; then
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              echo "ERROR: test_date is not allowed on the main branch."
+              exit 1
+            fi
             python scripts/01_daily.py --test-date "${{ inputs.test_date }}"
             python scripts/03_website.py
           else

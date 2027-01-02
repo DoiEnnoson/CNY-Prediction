@@ -514,7 +514,7 @@ def main():
         "stufe":          stufe if stufe is not None else "",
         "signal_eichler": round(sig_eo, 3) if sig_eo is not None else "",
         "zieldatum":      str(today + datetime.timedelta(days=LOOKBACK_DAYS)),
-        "art":            "live",
+        "art":            "test" if test_mode else "live",
         "fx_quelle":      "Yahoo",
     }
     with open(SIGNAL_CSV, "a", newline="", encoding="utf-8") as f:

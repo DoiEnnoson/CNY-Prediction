@@ -399,6 +399,22 @@ def main():
                     print(f"ERROR: Live signal row {d} changed!")
                     sys.exit(1)
             print(f"Live row integrity: OK ({len(live_signal)} rows verified)")
+        if live_absch:
+            restored_absch = set()
+            with open(ABSCHLAEGE, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if r["date"] in live_dates:
+                        restored_absch.add((r["date"], r["h_code"], r["D"]))
+            orig_absch = {(r["date"], r["h_code"], r["D"]) for r in live_absch}
+            missing_absch = orig_absch - restored_absch
+            if missing_absch:
+                print(f"ERROR: {len(missing_absch)} live abschlaege rows missing after write!")
+                sys.exit(1)
+            extra_absch = restored_absch - orig_absch
+            if extra_absch:
+                print(f"ERROR: {len(extra_absch)} unexpected rows for live dates!")
+                sys.exit(1)
+            print(f"Live abschlaege integrity: OK ({len(live_absch)} rows verified)")
         print(f"Written: {SIGNAL_CSV} ({len(live_signal)} live rows appended)")
 
     # ── Mittwoch-Kontrolle ────────────────────────────────────────────────
