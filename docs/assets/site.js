@@ -57,7 +57,7 @@ function draw(){
   tr.push({...line(act,'#17211F',2,hAct),yaxis:'y2'});
   if(grp){
     tr.push(line(red,'#B4BDBB',1.3),line(grp,'#C23B37',2.4,hGrp));pts=pts.concat(grp);
-    leg.push(['#C23B37',$('grpSel').selectedOptions[0].textContent],['#B4BDBB','All firms']);
+    leg.push(['#C23B37',$('grpSel').selectedOptions[0].textContent],['#B4BDBB','All Firms']);
   }else{
     const[h,l]=split(red);tr.push(line(h,'#C23B37',2.4,hPred));if(l.length)tr.push(line(l,'#C23B37',4.5,hPred));
     leg.push(['#C23B37','Prediction shifted one year forward']);

@@ -54,7 +54,7 @@ The rules were fixed in writing before the method was tested on the new companie
 | mid-2017 to end of 2021 | 33% |
 | since 2022 | 78% |
 
-Since 2022, always predicting the same direction would have been right 57 percent of the time. The track record on the home page uses daily data since 2022 and therefore differs slightly.
+Since 2022, always predicting the same direction would have been right 57 percent of the time. The track record at the top of this page uses daily data since 2022 and therefore differs slightly.
 
 Between mid-2017 and 2021 the method was wrong more often than right. In the daily data, not a single prediction from 2020 was correct. The reason is not known. Anyone using the predictions should assume that such a phase can return.
 
