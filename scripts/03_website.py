@@ -15,8 +15,9 @@ ROOT = Path(__file__).parent.parent
 DATA = ROOT / "data"
 DOCS = ROOT / "docs"
 
-SIGNAL_CSV = DATA / "signal.csv"
-INDEX_HTML = DOCS / "index.html"
+SIGNAL_CSV  = DATA / "signal.csv"
+SIG_BER_CSV = DATA / "signal_bereinigt.csv"
+INDEX_HTML  = DOCS / "index.html"
 
 LOOKBACK_DAYS = 364
 
@@ -77,6 +78,7 @@ body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,s
   <div class="toggle-row">
     <button class="btn active" id="btn2025" onclick="setStart(2025)">From Jan 2025</button>
     <button class="btn" id="btn2020" onclick="setStart(2020)">From Jan 2020</button>
+    <button class="btn" id="btnAdj" onclick="toggleAdj()" style="margin-left:8px;border-color:#4DB397;color:#4DB397">Adjusted</button>
   </div>
   <div id="graph"></div>
   <p style="font-size:11px;color:#999;margin:6px 0 0">
@@ -149,6 +151,7 @@ function makeTraces(startYear){
   const red_l=g.red.filter(d=>d.x>=startISO&&d.live);
   const blk=g.black.filter(d=>d.x>=startISO);
   const mkHover=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
+  const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' pp<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' pp';
   const traces=[
     {x:blk.map(d=>d.x),y:blk.map(d=>d.y),
       name:'Actual USD/CNY change YoY',mode:'lines',
@@ -166,20 +169,45 @@ function makeTraces(startYear){
       line:{color:'#C23B37',width:3},
       hoverinfo:'text',text:red_l.map(mkHover)});
   }
+  if(showAdj&&g.teal){
+    const tl_h=g.teal.filter(d=>d.x>=startISO&&!d.live);
+    const tl_l=g.teal.filter(d=>d.x>=startISO&&d.live);
+    if(tl_h.length){
+      traces.push({x:tl_h.map(d=>d.x),y:tl_h.map(d=>d.y),
+        name:'Adjusted (historical)',mode:'lines',
+        line:{color:'#4DB397',width:1.5},
+        hoverinfo:'text',text:tl_h.map(mkHoverAdj)});
+    }
+    if(tl_l.length){
+      traces.push({x:tl_l.map(d=>d.x),y:tl_l.map(d=>d.y),
+        name:'Adjusted (live)',mode:'lines',
+        line:{color:'#4DB397',width:3},
+        hoverinfo:'text',text:tl_l.map(mkHoverAdj)});
+    }
+  }
   return traces;
 }
 
 let curYear=2025;
+let showAdj=false;
 function setStart(y){
   curYear=y;
   document.getElementById('btn2025').className='btn'+(y===2025?' active':'');
   document.getElementById('btn2020').className='btn'+(y===2020?' active':'');
   Plotly.react('graph',makeTraces(y),makeLayout(y),{responsive:true});
 }
+function toggleAdj(){
+  showAdj=!showAdj;
+  const b=document.getElementById('btnAdj');
+  b.style.background=showAdj?'#4DB397':'';
+  b.style.color=showAdj?'#fff':'#4DB397';
+  b.style.borderColor='#4DB397';
+  Plotly.react('graph',makeTraces(curYear),makeLayout(curYear),{responsive:true});
+}
 
 function makeLayout(startYear){
   const iso=startYear+'-01-01';
-  const ys=g.red.filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
+  const ys=[...g.red,...(showAdj&&g.teal?g.teal:[])].filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
   const ya=g.black.filter(d=>d.x>=iso).map(d=>Math.abs(d.y));
   const Ms=Math.max(5,...ys)*1.1;
   const Ma=Math.max(5,...ya)*1.1;
@@ -219,7 +247,18 @@ def load_signal():
     return rows
 
 
-def build_data(rows):
+def load_signal_bereinigt():
+    rows = []
+    if not SIG_BER_CSV.exists():
+        return rows
+    with open(SIG_BER_CSV, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r.get("signal_bereinigt"):
+                rows.append(r)
+    return rows
+
+
+def build_data(rows, ber_rows=None):
     by_date = {r["date"]: float(r["usdcny"]) for r in rows}
 
     red   = []
@@ -274,7 +313,17 @@ def build_data(rows):
                 "cp": str(round(prior_cny, 4)),
             })
 
-    return {"red": red, "black": black, "first_live": first_live}
+    teal = []
+    for r in (ber_rows or []):
+        teal.append({
+            "x":    r["zieldatum"],
+            "y":    round(float(r["signal_bereinigt"]), 3),
+            "sd":   r["date"],
+            "ay":   round(float(r["anteil_yuan"]), 3),
+            "live": r["art"] == "live",
+        })
+
+    return {"red": red, "black": black, "teal": teal, "first_live": first_live}
 
 
 def latest_signal(rows):
@@ -307,15 +356,17 @@ def main():
         print("No signal data found.")
         return
 
-    lat   = latest_signal(rows)
-    gdata = build_data(rows)
-    html  = build_html(lat, gdata)
+    ber_rows = load_signal_bereinigt()
+    lat      = latest_signal(rows)
+    gdata    = build_data(rows, ber_rows)
+    html     = build_html(lat, gdata)
 
     DOCS.mkdir(exist_ok=True)
     INDEX_HTML.write_text(html, encoding="utf-8")
     print(f"Written: {INDEX_HTML}  ({len(html):,} chars)")
     print(f"Latest: {lat['sd']}  signal={lat['signal']:+.3f} PP  stufe={lat['stufe']}")
-    print(f"Red points: {len(gdata['red'])}  Black points: {len(gdata['black'])}")
+    print(f"Red points: {len(gdata['red'])}  Black points: {len(gdata['black'])}  "
+          f"Teal points: {len(gdata['teal'])}")
 
 
 if __name__ == "__main__":
