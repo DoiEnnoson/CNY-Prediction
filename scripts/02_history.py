@@ -263,6 +263,32 @@ def main():
 
     print(f"After 30% jump filter: {len(filtered)} rows ({n_skip} skipped)")
 
+    # 80% median check at abschlaege level
+    _absch_date_counts: dict = {}
+    for dt_c, _h, _D in filtered:
+        _absch_date_counts[dt_c] = _absch_date_counts.get(dt_c, 0) + 1
+    _absch_dates_sorted = sorted(_absch_date_counts)
+
+    def _absch_median_ref(before: datetime.date) -> int:
+        prior = [d for d in _absch_dates_sorted if d < before][-10:]
+        if not prior:
+            return 0
+        cs = sorted(_absch_date_counts[d] for d in prior)
+        m = len(cs) // 2
+        return cs[m] if len(cs) % 2 else (cs[m - 1] + cs[m]) // 2
+
+    skip_dates: set = set()
+    for dt_c in _absch_dates_sorted:
+        ref = _absch_median_ref(dt_c)
+        n   = _absch_date_counts[dt_c]
+        if ref > 0 and n < ref * MIN_FRACTION:
+            print(f"  80% skip (abschlaege): {dt_c} ({n}/{ref} = {n/ref:.0%})")
+            skip_dates.add(dt_c)
+
+    filtered_clean = [(dt, h, D) for dt, h, D in filtered if dt not in skip_dates]
+    print(f"After 80% filter: {len(filtered_clean)} rows "
+          f"({len(filtered) - len(filtered_clean)} removed from {len(skip_dates)} dates)")
+
     # ── Live-row preservation — read before overwriting ───────────────────
     live_signal = []
     live_absch  = []
@@ -288,7 +314,7 @@ def main():
         with open(ABSCHLAEGE, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["date", "h_code", "D"])
-            w.writerows(filtered)
+            w.writerows(filtered_clean)
         if live_absch:
             with open(ABSCHLAEGE, "a", newline="", encoding="utf-8") as f:
                 w_a = csv.DictWriter(f, fieldnames=["date", "h_code", "D"])
@@ -299,26 +325,10 @@ def main():
     print(f"Computing signals {SIGNAL_START} to {HIST_END}...")
 
     hist = defaultdict(list)
-    for dt, h, D in filtered:
+    for dt, h, D in filtered_clean:
         hist[h].append((dt, D))
 
-    signal_dates = sorted({dt for dt, h, D in filtered if dt >= SIGNAL_START})
-
-    # Per-date pair counts for the 80% median check
-    _date_counts: dict = {}
-    for dt_c, _h, _D in filtered:
-        _date_counts[dt_c] = _date_counts.get(dt_c, 0) + 1
-    _all_dates_sorted = sorted(_date_counts)
-
-    def _median_ref_count(before: datetime.date) -> int:
-        """Median pair count of the last 10 stored trading days before *before*."""
-        prior_dates = [d for d in _all_dates_sorted if d < before]
-        last_10 = prior_dates[-10:]
-        if not last_10:
-            return 0
-        counts = sorted(_date_counts[d] for d in last_10)
-        mid = len(counts) // 2
-        return counts[mid] if len(counts) % 2 else (counts[mid - 1] + counts[mid]) // 2
+    signal_dates = sorted({dt for dt, h, D in filtered_clean if dt >= SIGNAL_START})
 
     def get_prior(h_code, today):
         """D from 364 days ago — only PRIOR dates (never later), fallback up to 28 days back."""
@@ -336,19 +346,10 @@ def main():
         return best
 
     signal_rows = []
-    n_80pct_skip = 0
 
     for dt in signal_dates:
-        today_map = {h: D for d, h, D in filtered if d == dt}
+        today_map = {h: D for d, h, D in filtered_clean if d == dt}
         if not today_map:
-            continue
-
-        # 80% check: at least 80% of median pair count over last 10 stored days
-        ref_count = _median_ref_count(dt)
-        n_today   = len(today_map)
-        if ref_count > 0 and n_today < ref_count * MIN_FRACTION:
-            print(f"  80% skip: {dt} ({n_today}/{ref_count} = {n_today/ref_count:.0%})")
-            n_80pct_skip += 1
             continue
 
         cny_val, cny_src = get_fx(cny_series, dt)
@@ -394,7 +395,7 @@ def main():
             "fx_quelle":      fx_src,
         })
 
-    print(f"Signal rows: {len(signal_rows)}  (80%-skipped: {n_80pct_skip})")
+    print(f"Signal rows: {len(signal_rows)}")
 
     # Spot-check Dec 23, 2026
     dec23 = next((r for r in signal_rows if r["date"] == "2026-12-23"), None)

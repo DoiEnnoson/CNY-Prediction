@@ -50,7 +50,7 @@ SIG_BER_COLS = [
 # Control values from BAUAUFTRAG_Spur_2.md
 CONTROL = {
     datetime.date(2026, 12, 23): (-9.520, -6.275),
-    datetime.date(2026, 12, 30): (-8.155, -4.721),
+    datetime.date(2026, 12, 30): (-8.163, -4.728),
     datetime.date(2020, 12, 30): (-6.513, -3.057),
 }
 

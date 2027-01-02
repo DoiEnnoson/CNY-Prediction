@@ -30,13 +30,13 @@ HTML_TEMPLATE = """\
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CNY Prediction</title>
+<title>CNY Prediction Project</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,sans-serif}
-.header{background:#fff;border-bottom:1px solid #ddd;padding:20px 24px}
-.header h1{font-size:1.05rem;margin:0 0 4px 0;color:#222}
-.header .sub{font-size:0.82rem;color:#666;margin:0}
+header{text-align:center;padding:32px 16px 24px;border-bottom:1px solid #ddd}
+header h1{font-size:clamp(28px,6vw,42px);line-height:1.15;margin:0 0 10px;color:#222}
+header p{font-size:clamp(18px,3.8vw,25px);line-height:1.3;margin:0;color:#42645F;text-wrap:balance}
 .card{background:#fff;border-radius:6px;border:1px solid #e0e0e0;margin:16px;padding:16px}
 .compass-wrap{max-width:460px;margin:0 auto;text-align:center}
 .compass-wrap svg{width:100%;height:auto;display:block}
@@ -52,25 +52,26 @@ body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,s
 #graph{width:100%;height:360px}
 .comment{font-size:0.85rem;line-height:1.6;color:#444;margin-top:8px;
   border-top:1px solid #eee;padding-top:12px;min-height:60px}
-.footer{font-size:11px;color:#aaa;text-align:center;padding:16px;margin-top:8px}
+footer{font-size:12px;color:#777;text-align:center;padding:20px 12px;line-height:1.7;text-wrap:balance}
+footer a{color:#42645F}
 @media(max-width:440px){.card{margin:8px;padding:12px}#graph{height:300px}}
 </style></head>
 <body>
-<div class="header">
-  <h1>CNY Prediction</h1>
-  <p class="sub">Where is the Chinese yuan heading in one year?</p>
-</div>
+<header>
+  <h1>CNY Prediction Project</h1>
+  <p>Where is the Chinese yuan heading in one year?</p>
+</header>
 
 <div class="card">
   <div class="compass-wrap">
     <svg id="g" viewBox="0 0 440 440" role="img"></svg>
     <h2 id="pred"></h2><p id="sub"></p>
-    <p id="track" style="margin:0 0 14px;color:#666;font-size:13px;letter-spacing:.06em"></p>
     <div class="facts">
       <div>DATE<b id="d1"></b></div>
       <div>FORECAST FOR<b id="d2"></b></div>
       <div>USD/CNY TODAY<b id="fx"></b></div>
     </div>
+    <p id="track" style="margin:14px 0 0;color:#666;font-size:13px;letter-spacing:.06em"></p>
     <p class="note">The compass shows a direction, not the size of the move.</p>
   </div>
 </div>
@@ -92,11 +93,7 @@ body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,s
   <p class="comment" id="comment"><!-- Hado's comment goes here --></p>
 </div>
 
-<div class="footer">
-  Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction"
-    style="color:#42645F">DoiEnnoson/CNY-Prediction</a>
-  &nbsp;|&nbsp; Updated __TODAY_ISO__
-</div>
+<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated __TODAY_ISO__</footer>
 
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
@@ -232,6 +229,7 @@ function makeLayout(startYear){
 }
 
 Plotly.newPlot('graph',makeTraces(2025),makeLayout(2025),{responsive:true});
+(function(){var c=document.getElementById('comment');if(c&&!c.textContent.trim())c.closest('.card').style.display='none';})();
 </script>
 </body></html>
 """
@@ -257,8 +255,6 @@ def compute_hit_rate(rows, start_year=2022):
         if not r.get("signal_erw"):
             continue
         sig = float(r["signal_erw"])
-        if abs(sig) <= 1:
-            continue
         zd = r["zieldatum"]
         cny_target = by_date.get(zd)
         if cny_target is None:
