@@ -65,6 +65,7 @@ body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,s
   <div class="compass-wrap">
     <svg id="g" viewBox="0 0 440 440" role="img"></svg>
     <h2 id="pred"></h2><p id="sub"></p>
+    <p id="track" style="margin:0 0 14px;color:#666;font-size:13px;letter-spacing:.06em"></p>
     <div class="facts">
       <div>DATE<b id="d1"></b></div>
       <div>FORECAST FOR<b id="d2"></b></div>
@@ -105,8 +106,8 @@ const APP = __DATA_JSON__;
 const lim=[-15,-5,-1,1,5,15];
 const label=['MUCH WEAKER','WEAKER','NEUTRAL','STRONGER','MUCH STRONGER'];
 const verdict=['MUCH WEAKER','WEAKER','LITTLE CHANGED','STRONGER','MUCH STRONGER'];
-const col=['#E5605F','#E9A3A0','#F2F2EE','#8FD3BD','#4DB397'];
-const textCol=['#911314','#A85052','#666','#3F8A72','#42645F'];
+const RED='#E5605F',GREY='#9AA5A2';
+const REDTEXT='#911314';
 const zone=s=>s<-5?0:s<-1?1:s<=1?2:s<=5?3:4;
 const angle=s=>{const v=Math.max(-14.5,Math.min(14.5,s)),i=zone(v);return -90+36*(i+(v-lim[i])/(lim[i+1]-lim[i]))};
 const C=220,P=(a,l)=>{const t=a*Math.PI/180;return[C+l*Math.sin(t),C-l*Math.cos(t)]};
@@ -119,27 +120,26 @@ function drawCompass(sig){
 <filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="2" dy="4" stdDeviation="4" flood-opacity=".45"/></filter></defs>
 <circle cx="220" cy="220" r="212" fill="url(#rim)"/><circle cx="220" cy="220" r="182" fill="url(#disc)"/>`;
   label.forEach((t,i)=>{const m=-72+36*i,on=i===z;
-    h+=`<path d="${arc(174,m-17,m+17)}" fill="none" stroke="${col[i]}" stroke-width="${on?7:3}" opacity="${on?1:.45}"/>`;
-    t.split(' ').forEach((w,n)=>{h+=`<path id="l${i}${n}" d="${arc(152-15*n,m-30,m+30)}" fill="none"/><text font-size="13" font-weight="700" letter-spacing=".4" fill="${on?col[i]:'#fff'}" opacity="${on?1:.75}"><textPath href="#l${i}${n}" startOffset="50%" text-anchor="middle">${w}</textPath></text>`})});
+    h+=`<path d="${arc(174,m-17,m+17)}" fill="none" stroke="${on?RED:GREY}" stroke-width="${on?7:3}" opacity="${on?1:.5}"/>`;
+    t.split(' ').forEach((w,n)=>{h+=`<path id="l${i}${n}" d="${arc(152-15*n,m-30,m+30)}" fill="none"/><text font-size="13" font-weight="700" letter-spacing=".4" fill="${on?RED:GREY}"><textPath href="#l${i}${n}" startOffset="50%" text-anchor="middle">${w}</textPath></text>`})});
   for(let k=0;k<16;k++){const b=k*22.5,l=k%4===0?118:k%2===0?92:58,w=k%2===0?11:7;
     h+=`<path d="M${P(b,l)}L${P(b+90,w)}L${P(b-90,w)}Z" fill="#7FB0A6" opacity="${k%2===0?.2:.12}"/>`}
   const T=P(a,122),B=P(a+180,82),L=P(a-90,15),R=P(a+90,15);
-  h+=`<g filter="url(#sh)"><path d="M${T}L${L}L${C} ${C}Z" fill="${col[z]}"/><path d="M${T}L${R}L${C} ${C}Z" fill="${col[z]}" style="filter:brightness(.78)"/>
+  h+=`<g filter="url(#sh)"><path d="M${T}L${L}L${C} ${C}Z" fill="${RED}"/><path d="M${T}L${R}L${C} ${C}Z" fill="${RED}" style="filter:brightness(.78)"/>
 <path d="M${B}L${L}L${C} ${C}Z" fill="#DDE5E3"/><path d="M${B}L${R}L${C} ${C}Z" fill="#A9B8B5"/></g><circle cx="220" cy="220" r="6" fill="#152321" stroke="#fff" stroke-width="2"/>`;
-  const fv=(sig>0?'+':sig<0?'−':'')+Math.abs(sig).toFixed(1);
-  h+=`<text x="220" y="357" text-anchor="middle" font-size="30" font-weight="700" fill="${col[z]}">${fv}</text><text x="220" y="376" text-anchor="middle" font-size="12" fill="#fff" opacity=".75">points</text>`;
   document.getElementById('g').innerHTML=h;
-  document.getElementById('g').setAttribute('aria-label','Prediction: The CNY will be '+verdict[z].toLowerCase()+' in one year, '+fv+' points');
+  document.getElementById('g').setAttribute('aria-label','Prediction: The CNY will be '+verdict[z].toLowerCase()+' in one year');
 }
 
 const lat=APP.latest;
 drawCompass(lat.signal);
 const z0=zone(lat.signal);
-document.getElementById('pred').innerHTML='PREDICTION: The CNY will be <span style="color:'+textCol[z0]+';letter-spacing:.06em;white-space:nowrap">'+verdict[z0]+'</span>';
+document.getElementById('pred').innerHTML='PREDICTION: The CNY will be <span style="color:'+REDTEXT+';letter-spacing:.06em;white-space:nowrap">'+verdict[z0]+'</span>';
 document.getElementById('sub').textContent='in one year';
 document.getElementById('d1').textContent=lat.sd;
 document.getElementById('d2').textContent=lat.zd;
 document.getElementById('fx').textContent=lat.usdcny;
+if(lat.hit2022!=null)document.getElementById('track').innerHTML='TRACK RECORD: <b>'+lat.hit2022+'%</b> right since 2022';
 
 // ── Graph ─────────────────────────────────────────────────────────────────────
 const g=APP.graph;
@@ -245,6 +245,40 @@ def load_signal():
                 continue
             rows.append(r)
     return rows
+
+
+def compute_hit_rate(rows, start_year=2022):
+    """Percent of non-neutral signals since start_year where direction matched actual CNY change."""
+    by_date = {r["date"]: float(r["usdcny"]) for r in rows}
+    hits = total = 0
+    for r in rows:
+        if int(r["date"][:4]) < start_year:
+            continue
+        if not r.get("signal_erw"):
+            continue
+        sig = float(r["signal_erw"])
+        if abs(sig) <= 1:
+            continue
+        zd = r["zieldatum"]
+        cny_target = by_date.get(zd)
+        if cny_target is None:
+            base = datetime.date.fromisoformat(zd)
+            for off in range(1, 29):
+                for s in (-1, 1):
+                    v = by_date.get((base + datetime.timedelta(days=off * s)).isoformat())
+                    if v is not None:
+                        cny_target = v
+                        break
+                if cny_target is not None:
+                    break
+        if cny_target is None:
+            continue
+        cny_now = float(r["usdcny"])
+        actual = -(cny_target / cny_now - 1) * 100
+        if (sig > 0 and actual > 0) or (sig < 0 and actual < 0):
+            hits += 1
+        total += 1
+    return round(hits / total * 100) if total else None
 
 
 def load_signal_bereinigt():
@@ -358,6 +392,9 @@ def main():
 
     ber_rows = load_signal_bereinigt()
     lat      = latest_signal(rows)
+    hit      = compute_hit_rate(rows)
+    if lat and hit is not None:
+        lat["hit2022"] = hit
     gdata    = build_data(rows, ber_rows)
     html     = build_html(lat, gdata)
 
