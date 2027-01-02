@@ -1,0 +1,51 @@
+name: CNY-Prediction newsletter images
+
+on:
+  workflow_run:
+    workflows: ["CNY-Prediction daily run"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  render:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements-newsletter.txt
+
+      - name: Install Playwright and Chromium
+        run: |
+          pip install -r scripts/requirements-newsletter.txt
+          playwright install chromium --with-deps
+
+      - name: Render newsletter images
+        run: python scripts/newsletter_images.py
+
+      - name: Push to newsletter-images branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          COMPASS=$(git hash-object -w build/newsletter/compass.png)
+          CHART=$(git hash-object   -w build/newsletter/chart.png)
+          JSON=$(git hash-object    -w build/newsletter/newsletter.json)
+
+          TREE=$(printf '100644 blob %s\tcompass.png\n100644 blob %s\tchart.png\n100644 blob %s\tnewsletter.json\n' \
+            "$COMPASS" "$CHART" "$JSON" | git mktree)
+
+          COMMIT=$(git commit-tree "$TREE" \
+            -m "newsletter images $(date -u +%Y-%m-%d)")
+
+          git push --force origin "${COMMIT}:refs/heads/newsletter-images"
