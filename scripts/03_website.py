@@ -20,6 +20,8 @@ DOCS = ROOT / "docs"
 SIGNAL_CSV  = DATA / "signal.csv"
 SIG_BER_CSV = DATA / "signal_bereinigt.csv"
 INDEX_HTML  = DOCS / "index.html"
+METHOD_MD   = ROOT / "METHOD.md"
+METHOD_HTML = DOCS / "method.html"
 
 LOOKBACK_DAYS   = 364
 FALLBACK_DAYS   = 28
@@ -118,7 +120,7 @@ footer a{color:#42645F}
   <p class="comment" id="comment"><!-- Hado's comment goes here --></p>
 </div>
 
-<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated __TODAY_ISO__</footer>
+<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; <a href="method.html">Method</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated __TODAY_ISO__</footer>
 
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
@@ -184,8 +186,8 @@ function makeTraces(startYear){
   const red_h=g.red.filter(d=>d.x>=startISO&&!d.live);
   const red_l=g.red.filter(d=>d.x>=startISO&&d.live);
   const blk=g.black.filter(d=>d.x>=startISO);
-  const mkHover=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
-  const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' pp<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' pp';
+  const mkHover=(d)=>'Target: '+d.x+'<br>Date: '+d.sd+'<br>Prediction: '+(d.y>0?'+':'')+d.y+' points<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
+  const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' points<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' points';
 
   const blkTrace={x:blk.map(d=>d.x),y:blk.map(d=>d.y),
     name:'Actual USD/CNY change YoY',mode:'lines',
@@ -196,7 +198,7 @@ function makeTraces(startYear){
   if(curGroup!=='all' && g.groups && g.groups[curGroup]){
     const grpLabel=GRP_LABELS[curGroup]||curGroup;
     const grpAll=g.groups[curGroup].filter(d=>d.x>=startISO);
-    const mkGrpHover=(d)=>d.y===null?'':'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Firms: '+d.n;
+    const mkGrpHover=(d)=>d.y===null?'':'Target: '+d.x+'<br>Date: '+d.sd+'<br>Prediction: '+(d.y>0?'+':'')+d.y+' points<br>Firms: '+d.n;
     return [
       blkTrace,
       {x:red_h.map(d=>d.x),y:red_h.map(d=>d.y),
@@ -256,7 +258,7 @@ function makeLayout(startYear){
     xaxis:{type:'date',range:[iso,
       new Date(new Date().setFullYear(new Date().getFullYear()+1)).toISOString().slice(0,10)],
       tickfont:{size:11},gridcolor:'#eee'},
-    yaxis:{range:[-Ms,Ms],title:'Signal (PP)',tickfont:{size:11},gridcolor:'#eee',
+    yaxis:{range:[-Ms,Ms],title:'Prediction (points)',tickfont:{size:11},gridcolor:'#eee',
       zeroline:true,zerolinecolor:'#bbb',zerolinewidth:1},
     yaxis2:{range:[-Ma,Ma],title:'Actual change (%) ↑ stronger CNY',
       overlaying:'y',side:'right',
@@ -298,6 +300,43 @@ function toggleAdj(){
 Plotly.newPlot('graph',makeTraces(2025),makeLayout(2025),{responsive:true});
 (function(){var c=document.getElementById('comment');if(c&&!c.textContent.trim())c.closest('.card').style.display='none';})();
 </script>
+</body></html>
+"""
+
+
+METHOD_HTML_TEMPLATE = """\
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Method – CNY Prediction Project</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f8f8;color:#222;font-family:"Helvetica Neue",Arial,sans-serif}
+nav{padding:14px 20px;border-bottom:1px solid #ddd;font-size:13px}
+nav a{color:#42645F;text-decoration:none}
+nav a:hover{text-decoration:underline}
+.content{max-width:720px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:clamp(22px,5vw,32px);margin:0 0 24px;color:#222}
+h2{font-size:clamp(15px,3.5vw,19px);margin:32px 0 10px;color:#222;border-bottom:1px solid #e0e0e0;padding-bottom:5px}
+p{line-height:1.65;margin:0 0 14px;font-size:15px}
+a{color:#42645F}
+strong{font-weight:600}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:14px}
+th,td{text-align:left;padding:7px 12px;border:1px solid #ddd}
+th{background:#f0f0f0;font-weight:600}
+pre{background:#f0f0f0;padding:12px 16px;border-radius:4px;overflow-x:auto;font-family:monospace;font-size:14px;margin:14px 0}
+code{font-family:monospace;font-size:.9em;background:#f0f0f0;padding:1px 4px;border-radius:3px}
+pre code{background:none;padding:0}
+footer{font-size:12px;color:#777;text-align:center;padding:20px 12px;line-height:1.7;border-top:1px solid #e0e0e0;margin-top:24px}
+footer a{color:#42645F}
+</style></head>
+<body>
+<nav><a href="index.html">← CNY Prediction Project</a></nav>
+<div class="content">
+__METHOD_BODY__
+</div>
+<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; <a href="index.html">Prediction</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated __TODAY_ISO__</footer>
 </body></html>
 """
 
@@ -555,6 +594,19 @@ def latest_signal(rows):
     return None
 
 
+def build_method_html():
+    """Read METHOD.md, convert to HTML, write docs/method.html."""
+    import markdown as md
+    md_text = METHOD_MD.read_text(encoding="utf-8")
+    body_html = md.markdown(md_text, extensions=["tables"])
+    today_iso = datetime.date.today().isoformat()
+    html = (METHOD_HTML_TEMPLATE
+            .replace("__METHOD_BODY__", body_html)
+            .replace("__TODAY_ISO__", today_iso))
+    METHOD_HTML.write_text(html, encoding="utf-8")
+    print(f"Written: {METHOD_HTML}  ({len(html):,} chars)")
+
+
 def build_html(latest, graph_data):
     data_json = json.dumps({"latest": latest, "graph": graph_data},
                            separators=(",", ":"))
@@ -587,6 +639,8 @@ def main():
     print(f"Latest: {lat['sd']}  signal={lat['signal']:+.3f} PP  stufe={lat['stufe']}")
     print(f"Red points: {len(gdata['red'])}  Black points: {len(gdata['black'])}  "
           f"Teal points: {len(gdata['teal'])}")
+    if METHOD_MD.exists():
+        build_method_html()
 
 
 if __name__ == "__main__":

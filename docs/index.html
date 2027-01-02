@@ -83,7 +83,7 @@ footer a{color:#42645F}
   <p class="comment" id="comment"><!-- Hado's comment goes here --></p>
 </div>
 
-<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated 2027-01-02</footer>
+<footer>&copy; <a href="mailto:doisnews@gmail.com">D&oacute;i Ennoson</a> &nbsp;|&nbsp; <a href="method.html">Method</a> &nbsp;|&nbsp; Data: <a href="https://github.com/DoiEnnoson/CNY-Prediction">DoiEnnoson/CNY-Prediction</a> &nbsp;|&nbsp; Updated 2027-01-02</footer>
 
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
@@ -149,8 +149,8 @@ function makeTraces(startYear){
   const red_h=g.red.filter(d=>d.x>=startISO&&!d.live);
   const red_l=g.red.filter(d=>d.x>=startISO&&d.live);
   const blk=g.black.filter(d=>d.x>=startISO);
-  const mkHover=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
-  const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' pp<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' pp';
+  const mkHover=(d)=>'Target: '+d.x+'<br>Date: '+d.sd+'<br>Prediction: '+(d.y>0?'+':'')+d.y+' points<br>Zone: '+d.sl+'<br>USD/CNY: '+d.cx;
+  const mkHoverAdj=(d)=>'Target: '+d.x+'<br>Date: '+d.sd+'<br>Adjusted: '+(d.y>0?'+':'')+d.y+' points<br>FX effect: '+(d.ay>0?'+':'')+d.ay+' points';
 
   const blkTrace={x:blk.map(d=>d.x),y:blk.map(d=>d.y),
     name:'Actual USD/CNY change YoY',mode:'lines',
@@ -161,7 +161,7 @@ function makeTraces(startYear){
   if(curGroup!=='all' && g.groups && g.groups[curGroup]){
     const grpLabel=GRP_LABELS[curGroup]||curGroup;
     const grpAll=g.groups[curGroup].filter(d=>d.x>=startISO);
-    const mkGrpHover=(d)=>d.y===null?'':'Target: '+d.x+'<br>Signal date: '+d.sd+'<br>Signal: '+(d.y>0?'+':'')+d.y+' pp<br>Firms: '+d.n;
+    const mkGrpHover=(d)=>d.y===null?'':'Target: '+d.x+'<br>Date: '+d.sd+'<br>Prediction: '+(d.y>0?'+':'')+d.y+' points<br>Firms: '+d.n;
     return [
       blkTrace,
       {x:red_h.map(d=>d.x),y:red_h.map(d=>d.y),
@@ -221,7 +221,7 @@ function makeLayout(startYear){
     xaxis:{type:'date',range:[iso,
       new Date(new Date().setFullYear(new Date().getFullYear()+1)).toISOString().slice(0,10)],
       tickfont:{size:11},gridcolor:'#eee'},
-    yaxis:{range:[-Ms,Ms],title:'Signal (PP)',tickfont:{size:11},gridcolor:'#eee',
+    yaxis:{range:[-Ms,Ms],title:'Prediction (points)',tickfont:{size:11},gridcolor:'#eee',
       zeroline:true,zerolinecolor:'#bbb',zerolinewidth:1},
     yaxis2:{range:[-Ma,Ma],title:'Actual change (%) ↑ stronger CNY',
       overlaying:'y',side:'right',
